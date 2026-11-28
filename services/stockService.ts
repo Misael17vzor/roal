@@ -68,12 +68,16 @@ export const inventarioService = {
         estado: 'Borrador',
         nota: '',
         usuario_email: usuarioEmail,
+        firma_entrega_nombre: '',
+        firma_entrega_data: '',
+        firma_recibe_nombre: '',
+        firma_recibe_data: '',
       }])
       .select()
       .single();
 
     if (data) {
-      await this.agregarMensaje(data.id, autorNombre, 'Transferir creado', false);
+      await this.agregarMensaje(data.id, autorNombre, 'Transferencia creada', false);
     }
     return { data: data as Transferencia | null, error };
   },
@@ -102,12 +106,20 @@ export const inventarioService = {
     return supabase.from('transferencias').update(datos).eq('id', id).select().single();
   },
 
-  async agregarLinea(transferenciaId: number, productoId: number, demanda: number) {
+  async agregarLinea(transferenciaId: number, productoId: number, demanda: number, cantidadReal?: number) {
     return supabase.from('transferencia_lineas').insert([{
       transferencia_id: transferenciaId,
       producto_id: productoId,
       demanda,
+      cantidad_real: cantidadReal ?? demanda,
     }]);
+  },
+
+  async actualizarCantidadLinea(lineaId: number, cantidadReal: number) {
+    return supabase
+      .from('transferencia_lineas')
+      .update({ cantidad_real: cantidadReal })
+      .eq('id', lineaId);
   },
 
   async eliminarLinea(lineaId: number) {
@@ -121,5 +133,49 @@ export const inventarioService = {
       mensaje,
       es_nota_interna: esNotaInterna,
     }]);
+  },
+
+  // === ARITMÉTICA DE INVENTARIO DESDE CÓDIGO ===
+  async aplicarMovimientoStock(
+    tipo: 'ENTRADA' | 'SALIDA',
+    items: { producto_id: number; cantidad: number }[]
+  ) {
+    const productosActuales = await this.listarProductos();
+
+    // Agrupar cantidades por producto_id por si un mismo producto aparece en 2 líneas
+    const acumuladoPorProducto = new Map<number, number>();
+    for (const item of items) {
+      const prev = acumuladoPorProducto.get(item.producto_id) || 0;
+      acumuladoPorProducto.set(item.producto_id, prev + Number(item.cantidad || 0));
+    }
+
+    // Validar que haya stock suficiente antes de descontar en salidas
+    if (tipo === 'SALIDA') {
+      for (const [productoId, cantidadSalida] of acumuladoPorProducto.entries()) {
+        const prod = productosActuales.find((p) => p.id === productoId);
+        if (!prod) continue;
+        if (Number(prod.stock_actual || 0) < cantidadSalida) {
+          return {
+            error: new Error(
+              `Stock insuficiente para "${prod.nombre}". Disponible: ${prod.stock_actual} ${prod.unidad_medida}, intentando entregar: ${cantidadSalida}.`
+            ),
+          };
+        }
+      }
+    }
+
+    // Aplicar suma (ENTRADA) o resta (SALIDA) exacta
+    for (const [productoId, cantidad] of acumuladoPorProducto.entries()) {
+      const prod = productosActuales.find((p) => p.id === productoId);
+      if (!prod) continue;
+
+      const delta = tipo === 'ENTRADA' ? cantidad : -cantidad;
+      const nuevoStock = Number((Number(prod.stock_actual || 0) + delta).toFixed(4));
+
+      const { error } = await this.guardarProducto({ stock_actual: nuevoStock }, prod.id);
+      if (error) return { error };
+    }
+
+    return { error: null };
   },
 };
