@@ -34,3 +34,6 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+
+<!-- ya funciona, pero tengo que mencinar que la entrada y salida de productos se va a hacer con una orden de cliente o proveedor, asi que van a poder entrar varios productos y salir , para no hacer el ajuste uno por uno, cada orden de entrada y salida debe tener una REFIN... REFOUT..., por asi decirlo  -->
