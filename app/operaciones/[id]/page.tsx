@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, use, useRef } from 'react';
+import { useEffect, useState, use, useRef, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import { inventarioService } from '../../../services/stockService';
 import {
@@ -138,9 +138,8 @@ function PadFirma({
         onTouchStart={iniciarTrazo}
         onTouchMove={moverTrazo}
         onTouchEnd={terminarTrazo}
-        className={`w-full h-28 bg-white border border-dashed border-slate-300 rounded-xs touch-none ${
-          disabled ? 'cursor-default opacity-90' : 'cursor-crosshair'
-        }`}
+        className={`w-full h-28 bg-white border border-dashed border-slate-300 rounded-xs touch-none ${disabled ? 'cursor-default opacity-90' : 'cursor-crosshair'
+          }`}
       />
 
       <input
@@ -156,7 +155,128 @@ function PadFirma({
   );
 }
 
-export default function FichaTransferenciaPage({ params }: { params: Promise<{ id: string }> }) {
+function SelectorProductoOdoo({
+  productos,
+  valorActual,
+  autoFocus = false,
+  placeholder = 'Buscar producto...',
+  onSeleccionar,
+}: {
+  productos: Producto[];
+  valorActual: string;
+  autoFocus?: boolean;
+  placeholder?: string;
+  onSeleccionar: (prod: Producto) => void;
+}) {
+  const [texto, setTexto] = useState(valorActual);
+  const [abierto, setAbierto] = useState(autoFocus);
+
+  useEffect(() => {
+    setTexto(valorActual);
+  }, [valorActual]);
+
+  const filtrados = productos
+    .filter((p) => {
+      const q = texto.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        p.nombre.toLowerCase().includes(q) ||
+        p.codigo_barras.toLowerCase().includes(q) ||
+        (p.categoria || '').toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => {
+      const q = texto.trim().toLowerCase();
+      if (!q) return a.nombre.localeCompare(b.nombre);
+
+      const aEmpieza =
+        a.nombre.toLowerCase().startsWith(q) || a.codigo_barras.toLowerCase().startsWith(q);
+      const bEmpieza =
+        b.nombre.toLowerCase().startsWith(q) || b.codigo_barras.toLowerCase().startsWith(q);
+
+      if (aEmpieza && !bEmpieza) return -1;
+      if (!aEmpieza && bEmpieza) return 1;
+      return a.nombre.localeCompare(b.nombre);
+    });
+
+  return (
+    <div className="relative w-full">
+      <div className="flex items-center border-b border-transparent hover:border-slate-300 focus-within:border-[#017E84]">
+        <input
+          type="text"
+          autoFocus={autoFocus}
+          placeholder={placeholder}
+          value={texto}
+          onFocus={(e) => {
+            e.target.select();
+            setAbierto(true);
+          }}
+          onBlur={() => {
+            setTimeout(() => {
+              setAbierto(false);
+              setTexto(valorActual);
+            }, 150);
+          }}
+          onChange={(e) => {
+            setTexto(e.target.value);
+            setAbierto(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && filtrados.length > 0) {
+              e.preventDefault();
+              const elegido = filtrados[0];
+              setTexto(`[${elegido.codigo_barras}] ${elegido.nombre}`);
+              setAbierto(false);
+              onSeleccionar(elegido);
+            } else if (e.key === 'Escape') {
+              setAbierto(false);
+              setTexto(valorActual);
+            }
+          }}
+          className="w-full py-1 px-1 text-xs bg-transparent text-slate-800 font-medium focus:outline-none"
+        />
+        <span className="text-[#017E84] text-[10px] px-1 pointer-events-none">▼</span>
+      </div>
+
+      {abierto && (
+        <div className="absolute left-0 top-full mt-0.5 w-80 sm:w-96 max-h-56 overflow-y-auto bg-white border border-slate-300 rounded-xs shadow-lg z-40">
+          {filtrados.length === 0 ? (
+            <div className="px-3 py-2 text-slate-400 text-xs">
+              Sin coincidencias para "{texto}"
+            </div>
+          ) : (
+            filtrados.slice(0, 35).map((p, idx) => (
+              <button
+                key={p.id}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setTexto(`[${p.codigo_barras}] ${p.nombre}`);
+                  setAbierto(false);
+                  onSeleccionar(p);
+                }}
+                className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between border-b border-slate-100 last:border-b-0 ${idx === 0 ? 'bg-slate-100 font-medium' : 'hover:bg-teal-50'
+                  }`}
+              >
+                <div className="truncate pr-2">
+                  <span className="font-mono text-[11px] text-slate-500 mr-1.5">
+                    [{p.codigo_barras}]
+                  </span>
+                  <span className="text-slate-800">{p.nombre}</span>
+                </div>
+                <span className="text-[11px] text-slate-400 shrink-0">
+                  ${Number(p.costo || 0).toFixed(2)} | {p.stock_actual} {p.unidad_medida}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const transferenciaId = Number(id);
   const router = useRouter();
@@ -167,7 +287,16 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
   const [perfil, setPerfil] = useState<Perfil | null>(null);
   const [transferencia, setTransferencia] = useState<Transferencia | null>(null);
   const [lineas, setLineas] = useState<LineaTransferencia[]>([]);
+
+  // Estados editables en tiempo real por cada línea
+  const [demandasEditables, setDemandasEditables] = useState<Record<number, string>>({});
   const [cantidadesEditables, setCantidadesEditables] = useState<Record<number, string>>({});
+  const [costosEditables, setCostosEditables] = useState<Record<number, string>>({});
+
+  // Fila nueva estilo Odoo
+  const [agregandoLinea, setAgregandoLinea] = useState(false);
+  const [demandaNuevaLinea, setDemandaNuevaLinea] = useState('1');
+
   const [mensajes, setMensajes] = useState<MensajeChatter[]>([]);
   const [productos, setProductos] = useState<Producto[]>([]);
 
@@ -183,18 +312,12 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
   });
 
   const [tab, setTab] = useState<'operaciones' | 'adicional' | 'nota'>('operaciones');
-  const [agregandoLinea, setAgregandoLinea] = useState(false);
-  const [nuevaLinea, setNuevaLinea] = useState({
-    producto_id: '',
-    demanda: '1',
-  });
-
   const [modoChatter, setModoChatter] = useState<'ninguno' | 'mensaje' | 'nota'>('ninguno');
   const [textoChatter, setTextoChatter] = useState('');
 
-  const cargarFicha = async () => {
+  const cargarFicha = async (silencioso = false) => {
     try {
-      setCargando(true);
+      if (!silencioso) setCargando(true);
       setErrorCarga('');
       const [{ perfil }, datos, prods] = await Promise.all([
         inventarioService.obtenerSesionYPerfil(),
@@ -206,15 +329,26 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
       setProductos(prods);
       setLineas(datos.lineas);
 
+      const mapaDemandas: Record<number, string> = {};
       const mapaCantidades: Record<number, string> = {};
+      const mapaCostos: Record<number, string> = {};
+
       datos.lineas.forEach((l) => {
-        const val =
-          l.cantidad_real !== null && l.cantidad_real !== undefined
-            ? l.cantidad_real
-            : l.demanda;
-        mapaCantidades[l.id] = String(val);
+        mapaDemandas[l.id] = String(l.demanda ?? 0);
+        const valReal =
+          l.cantidad_real !== null && l.cantidad_real !== undefined ? l.cantidad_real : l.demanda;
+        mapaCantidades[l.id] = String(valReal);
+
+        const costoInicial =
+          l.costo_unitario !== null && l.costo_unitario !== undefined && Number(l.costo_unitario) > 0
+            ? l.costo_unitario
+            : l.productos?.costo ?? 0;
+        mapaCostos[l.id] = String(costoInicial);
       });
+
+      setDemandasEditables(mapaDemandas);
       setCantidadesEditables(mapaCantidades);
+      setCostosEditables(mapaCostos);
 
       setMensajes(datos.mensajes);
 
@@ -239,7 +373,7 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
       console.error(err);
       setErrorCarga('Error al conectar con la base de datos.');
     } finally {
-      setCargando(false);
+      if (!silencioso) setCargando(false);
     }
   };
 
@@ -271,17 +405,17 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
     });
   };
 
-  const handleAgregarLinea = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!transferencia || !nuevaLinea.producto_id) return;
-
-    const demandaNum = parseFloat(nuevaLinea.demanda) || 1;
+  const handleSeleccionarProductoNuevo = async (prod: Producto) => {
+    if (!transferencia) return;
+    const demandaNum = parseFloat(demandaNuevaLinea) || 1;
+    const costoActual = Number(prod.costo || 0);
 
     const { error } = await inventarioService.agregarLinea(
       transferencia.id,
-      Number(nuevaLinea.producto_id),
+      prod.id,
       demandaNum,
-      demandaNum
+      demandaNum,
+      costoActual
     );
 
     if (error) {
@@ -289,9 +423,56 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
       return;
     }
 
-    setNuevaLinea({ producto_id: '', demanda: '1' });
+    setDemandaNuevaLinea('1');
     setAgregandoLinea(false);
-    await cargarFicha();
+    await cargarFicha(true);
+  };
+
+  const handleCambiarProductoEnLinea = async (lineaId: number, prod: Producto) => {
+    const costoProd = Number(prod.costo || 0);
+    setLineas((prev) =>
+      prev.map((l) =>
+        l.id === lineaId
+          ? {
+            ...l,
+            producto_id: prod.id,
+            costo_unitario: costoProd,
+            productos: {
+              nombre: prod.nombre,
+              unidad_medida: prod.unidad_medida,
+              codigo_barras: prod.codigo_barras,
+              costo: costoProd,
+            },
+          }
+          : l
+      )
+    );
+    setCostosEditables((prev) => ({ ...prev, [lineaId]: String(costoProd) }));
+
+    await inventarioService.actualizarLinea(lineaId, {
+      producto_id: prod.id,
+      costo_unitario: costoProd,
+    });
+    await cargarFicha(true);
+  };
+
+  const guardarDemandaLineaEnBD = async (lineaId: number) => {
+    const texto = demandasEditables[lineaId] ?? '0';
+    const num = parseFloat(texto);
+    const valorFinal = Number.isNaN(num) || num < 0 ? 0 : num;
+
+    setDemandasEditables((prev) => ({ ...prev, [lineaId]: String(valorFinal) }));
+    setCantidadesEditables((prev) => ({ ...prev, [lineaId]: String(valorFinal) }));
+    setLineas((prev) =>
+      prev.map((l) =>
+        l.id === lineaId ? { ...l, demanda: valorFinal, cantidad_real: valorFinal } : l
+      )
+    );
+
+    await inventarioService.actualizarLinea(lineaId, {
+      demanda: valorFinal,
+      cantidad_real: valorFinal,
+    });
   };
 
   const guardarCantidadLineaEnBD = async (lineaId: number) => {
@@ -307,9 +488,22 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
     await inventarioService.actualizarCantidadLinea(lineaId, valorFinal);
   };
 
+  const guardarCostoLineaEnBD = async (lineaId: number) => {
+    const texto = costosEditables[lineaId] ?? '0';
+    const num = parseFloat(texto);
+    const costoFinal = Number.isNaN(num) || num < 0 ? 0 : num;
+
+    setCostosEditables((prev) => ({ ...prev, [lineaId]: String(costoFinal) }));
+    setLineas((prev) =>
+      prev.map((l) => (l.id === lineaId ? { ...l, costo_unitario: costoFinal } : l))
+    );
+
+    await inventarioService.actualizarLinea(lineaId, { costo_unitario: costoFinal });
+  };
+
   const handleEliminarLinea = async (lineaId: number) => {
     await inventarioService.eliminarLinea(lineaId);
-    await cargarFicha();
+    await cargarFicha(true);
   };
 
   const cambiarEstado = async (nuevoEstado: 'Disponible' | 'Hecho' | 'Cancelado') => {
@@ -318,7 +512,6 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
     try {
       setValidando(true);
 
-      // 1. De Borrador a Disponible
       if (nuevoEstado === 'Disponible') {
         if (lineas.length === 0) {
           alert('Agrega al menos un producto antes de marcar como por realizar.');
@@ -326,15 +519,19 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
         }
 
         for (const linea of lineas) {
-          const cantInicial =
-            linea.cantidad_real !== null && linea.cantidad_real !== undefined && linea.cantidad_real > 0
-              ? linea.cantidad_real
-              : linea.demanda;
-          await inventarioService.actualizarCantidadLinea(linea.id, Number(cantInicial));
+          const textoDemanda = demandasEditables[linea.id] ?? String(linea.demanda);
+          const demandaFinal = parseFloat(textoDemanda) || 0;
+          const textoCosto = costosEditables[linea.id] ?? String(linea.costo_unitario || 0);
+          const costoFinal = parseFloat(textoCosto) || 0;
+
+          await inventarioService.actualizarLinea(linea.id, {
+            demanda: demandaFinal,
+            cantidad_real: demandaFinal,
+            costo_unitario: costoFinal,
+          });
         }
       }
 
-      // 2. De Disponible a Hecho (Validar y mover stock desde código)
       if (nuevoEstado === 'Hecho') {
         if (transferencia.estado === 'Hecho') return;
 
@@ -355,21 +552,32 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
           return;
         }
 
-        const movimientosParaAplicar: { producto_id: number; cantidad: number }[] = [];
+        const movimientosParaAplicar: {
+          producto_id: number;
+          cantidad: number;
+          costo_unitario?: number;
+        }[] = [];
 
         for (const linea of lineas) {
           const texto = cantidadesEditables[linea.id] ?? String(linea.demanda);
           const val = parseFloat(texto);
           const cantidadRealFinal = Number.isNaN(val) || val < 0 ? 0 : val;
 
-          await inventarioService.actualizarCantidadLinea(linea.id, cantidadRealFinal);
+          const textoCosto = costosEditables[linea.id] ?? String(linea.costo_unitario || 0);
+          const costoFinal = parseFloat(textoCosto) || 0;
+
+          await inventarioService.actualizarLinea(linea.id, {
+            cantidad_real: cantidadRealFinal,
+            costo_unitario: costoFinal,
+          });
+
           movimientosParaAplicar.push({
             producto_id: linea.producto_id,
             cantidad: cantidadRealFinal,
+            costo_unitario: transferencia.tipo === 'ENTRADA' ? costoFinal : undefined,
           });
         }
 
-        // Ejecutar la aritmética de stock en TypeScript
         const { error: errorStock } = await inventarioService.aplicarMovimientoStock(
           transferencia.tipo,
           movimientosParaAplicar
@@ -418,7 +626,7 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
 
     setTextoChatter('');
     setModoChatter('ninguno');
-    await cargarFicha();
+    await cargarFicha(true);
   };
 
   const handleNuevaDesdeFicha = async () => {
@@ -450,6 +658,7 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
     );
   }
 
+  const esEntrada = transferencia.tipo === 'ENTRADA';
   const esBorrador = transferencia.estado === 'Borrador';
   const esDisponible = transferencia.estado === 'Disponible';
   const esSoloLectura = transferencia.estado === 'Hecho' || transferencia.estado === 'Cancelado';
@@ -462,6 +671,13 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
     Boolean(cabecera.firma_entrega_nombre.trim()) &&
     Boolean(cabecera.firma_recibe_data) &&
     Boolean(cabecera.firma_recibe_nombre.trim());
+
+  // Total monetario de la recepción
+  const totalRecepcion = lineas.reduce((acc, l) => {
+    const cant = parseFloat(cantidadesEditables[l.id] ?? String(l.cantidad_real ?? l.demanda)) || 0;
+    const costo = parseFloat(costosEditables[l.id] ?? String(l.costo_unitario || 0)) || 0;
+    return acc + cant * costo;
+  }, 0);
 
   return (
     <div className="min-h-screen bg-[#f9fafb] text-[#374151] flex flex-col">
@@ -484,7 +700,7 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
                 onClick={() => router.push(`/operaciones?tipo=${transferencia.tipo}`)}
                 className="text-[#017E84] hover:underline"
               >
-                {transferencia.tipo === 'ENTRADA' ? 'Recepciones' : 'Órdenes de entrega'}
+                {esEntrada ? 'Recepciones' : 'Órdenes de entrega'}
               </button>
             </div>
             <div className="font-semibold text-slate-800 text-sm">{transferencia.folio}</div>
@@ -522,11 +738,10 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
                   ? 'Validar y afectar inventario'
                   : 'Debes capturar ambas firmas y nombres para poder validar'
               }
-              className={`text-xs font-semibold px-3 py-1.5 rounded-xs transition ${
-                firmasCompletas && !validando
+              className={`text-xs font-semibold px-3 py-1.5 rounded-xs transition ${firmasCompletas && !validando
                   ? 'bg-[#714B67] hover:bg-[#5d3d54] text-white cursor-pointer'
                   : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-              }`}
+                }`}
             >
               {validando ? 'Validando...' : 'Validar'}
             </button>
@@ -549,11 +764,10 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
             return (
               <div
                 key={est}
-                className={`px-3 py-1 font-medium ${idx > 0 ? 'border-l border-slate-300' : ''} ${
-                  activo
+                className={`px-3 py-1 font-medium ${idx > 0 ? 'border-l border-slate-300' : ''} ${activo
                     ? 'bg-white text-[#017E84] font-bold border-b-2 border-b-[#017E84]'
                     : 'text-slate-400'
-                }`}
+                  }`}
               >
                 {est}
               </div>
@@ -577,12 +791,12 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
               <div className="space-y-3">
                 <div className="grid grid-cols-3 items-center">
                   <label className="font-semibold text-slate-700">
-                    {transferencia.tipo === 'ENTRADA' ? 'Recibir de' : 'Entregar a'}
+                    {esEntrada ? 'Recibir de (Proveedor)' : 'Entregar a'}
                   </label>
                   <input
                     type="text"
                     disabled={esSoloLectura}
-                    placeholder="Por ejemplo, Lumber Inc"
+                    placeholder={esEntrada ? 'Nombre del proveedor' : 'Estación 33 / Cliente'}
                     value={cabecera.contacto}
                     onChange={(e) => setCabecera({ ...cabecera, contacto: e.target.value })}
                     onBlur={() => guardarCabecera()}
@@ -593,9 +807,7 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
                 <div className="grid grid-cols-3 items-center">
                   <label className="font-semibold text-slate-700">Tipo de operación</label>
                   <div className="col-span-2 text-slate-600 py-1">
-                    {transferencia.tipo === 'ENTRADA'
-                      ? 'My Company: Recepciones'
-                      : 'My Company: Órdenes de entrega'}
+                    {esEntrada ? 'ROAL: Recepciones' : 'ROAL: Órdenes de entrega'}
                   </div>
                 </div>
               </div>
@@ -620,7 +832,7 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
                   <input
                     type="text"
                     disabled={esSoloLectura}
-                    placeholder="Por ejemplo, PO0032"
+                    placeholder="Factura / Remisión / OC"
                     value={cabecera.documento_origen}
                     onChange={(e) =>
                       setCabecera({ ...cabecera, documento_origen: e.target.value })
@@ -645,11 +857,10 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`px-4 py-2 border-t border-x rounded-t-xs -mb-px ${
-                    tab === t.id
+                  className={`px-4 py-2 border-t border-x rounded-t-xs -mb-px ${tab === t.id
                       ? 'bg-white border-slate-200 border-b-white font-semibold text-slate-800'
                       : 'bg-slate-50 border-transparent text-slate-600'
-                  }`}
+                    }`}
                 >
                   {t.label}
                 </button>
@@ -657,55 +868,105 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
             </div>
 
             {tab === 'operaciones' && (
-              <div className="overflow-x-auto">
+              <div className="overflow-visible">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-700 font-semibold">
                       <th className="py-2.5 px-2">Producto</th>
-                      <th className="py-2.5 px-2 text-right">Demanda</th>
+                      <th className="py-2.5 px-2 text-right w-24">Demanda</th>
                       {mostrarCantidadRealYFirmas && (
-                        <th className="py-2.5 px-2 text-right text-[#017E84]">
-                          {transferencia.tipo === 'ENTRADA'
-                            ? 'Cantidad recibida'
-                            : 'Cantidad entregada'}
+                        <th className="py-2.5 px-2 text-right w-28 text-[#017E84]">
+                          {esEntrada ? 'Recibido' : 'Entregado'}
                         </th>
                       )}
-                      <th className="py-2.5 px-2 text-right">Unidad</th>
-                      {esBorrador && <th className="py-2.5 px-2 w-10 print:hidden"></th>}
+                      {esEntrada && (
+                        <th className="py-2.5 px-2 text-right w-28 text-[#714B67]">
+                          Costo unit. ($)
+                        </th>
+                      )}
+                      <th className="py-2.5 px-2 text-right w-20">Unidad</th>
+                      {esBorrador && <th className="py-2.5 px-2 w-8 print:hidden"></th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {lineas.map((l) => {
-                      const valorInput =
+                      const etiquetaProducto = `[${l.productos?.codigo_barras || ''}] ${l.productos?.nombre || ''
+                        }`;
+                      const demandaInput = demandasEditables[l.id] ?? String(l.demanda ?? 0);
+                      const cantRealInput =
                         cantidadesEditables[l.id] ?? String(l.cantidad_real ?? l.demanda);
-                      const numActual = parseFloat(valorInput) || 0;
-                      const hayDiferencia = numActual !== Number(l.demanda);
+                      const costoInput =
+                        costosEditables[l.id] ??
+                        String(l.costo_unitario || l.productos?.costo || 0);
+
+                      const numReal = parseFloat(cantRealInput) || 0;
+                      const numCosto = parseFloat(costoInput) || 0;
+                      const hayDiferencia = numReal !== Number(l.demanda);
+                      const cambioCosto =
+                        l.productos?.costo !== undefined &&
+                        numCosto !== Number(l.productos.costo);
 
                       return (
                         <tr key={l.id} className="hover:bg-slate-50">
-                          <td className="py-2 px-2 font-medium text-slate-800">
-                            [{l.productos?.codigo_barras}] {l.productos?.nombre}
+                          <td className="py-1.5 px-2">
+                            {esBorrador ? (
+                              <SelectorProductoOdoo
+                                productos={productos}
+                                valorActual={etiquetaProducto}
+                                onSeleccionar={(prod) => handleCambiarProductoEnLinea(l.id, prod)}
+                              />
+                            ) : (
+                              <span className="font-medium text-slate-800">{etiquetaProducto}</span>
+                            )}
                           </td>
-                          <td className="py-2 px-2 text-right text-slate-600 font-medium">
-                            {Number(l.demanda).toFixed(2)}
+
+                          <td className="py-1.5 px-2 text-right">
+                            {esBorrador ? (
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={demandaInput}
+                                onFocus={(e) => e.target.select()}
+                                onChange={(e) =>
+                                  setDemandasEditables((prev) => ({
+                                    ...prev,
+                                    [l.id]: e.target.value,
+                                  }))
+                                }
+                                onBlur={() => guardarDemandaLineaEnBD(l.id)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    guardarDemandaLineaEnBD(l.id);
+                                    setAgregandoLinea(true);
+                                  }
+                                }}
+                                className="w-20 border-b border-transparent hover:border-slate-300 focus:border-[#017E84] px-1 py-1 text-right font-medium text-slate-800 focus:outline-none bg-transparent"
+                              />
+                            ) : (
+                              <span className="text-slate-600 font-medium">
+                                {Number(l.demanda).toFixed(2)}
+                              </span>
+                            )}
                           </td>
 
                           {mostrarCantidadRealYFirmas && (
-                            <td className="py-2 px-2 text-right">
+                            <td className="py-1.5 px-2 text-right">
                               {esSoloLectura ? (
                                 <span
-                                  className={`font-semibold ${
-                                    hayDiferencia ? 'text-amber-700' : 'text-slate-800'
-                                  }`}
+                                  className={`font-semibold ${hayDiferencia ? 'text-amber-700' : 'text-slate-800'
+                                    }`}
                                 >
-                                  {numActual.toFixed(2)}
+                                  {numReal.toFixed(2)}
                                 </span>
                               ) : (
                                 <input
                                   type="number"
                                   step="0.01"
                                   min="0"
-                                  value={valorInput}
+                                  value={cantRealInput}
+                                  onFocus={(e) => e.target.select()}
                                   onChange={(e) =>
                                     setCantidadesEditables((prev) => ({
                                       ...prev,
@@ -713,23 +974,54 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
                                     }))
                                   }
                                   onBlur={() => guardarCantidadLineaEnBD(l.id)}
-                                  className={`w-24 border rounded-xs px-2 py-1 text-right font-semibold focus:outline-none focus:border-[#017E84] ${
-                                    hayDiferencia
+                                  className={`w-24 border rounded-xs px-2 py-1 text-right font-semibold focus:outline-none focus:border-[#017E84] ${hayDiferencia
                                       ? 'border-amber-400 bg-amber-50 text-amber-800'
                                       : 'border-slate-300 bg-white text-slate-800'
-                                  }`}
+                                    }`}
                                 />
                               )}
                             </td>
                           )}
 
-                          <td className="py-2 px-2 text-right text-slate-500">
+                          {/* Columna editable de Costo Unitario en Recepciones */}
+                          {esEntrada && (
+                            <td className="py-1.5 px-2 text-right">
+                              {esSoloLectura ? (
+                                <span className="font-semibold text-slate-800">
+                                  ${numCosto.toFixed(2)}
+                                </span>
+                              ) : (
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={costoInput}
+                                  onFocus={(e) => e.target.select()}
+                                  onChange={(e) =>
+                                    setCostosEditables((prev) => ({
+                                      ...prev,
+                                      [l.id]: e.target.value,
+                                    }))
+                                  }
+                                  onBlur={() => guardarCostoLineaEnBD(l.id)}
+                                  title="Al validar, este costo actualizará el catálogo de productos"
+                                  className={`w-24 border rounded-xs px-2 py-1 text-right font-semibold focus:outline-none focus:border-[#714B67] ${cambioCosto
+                                      ? 'border-purple-400 bg-purple-50 text-[#714B67]'
+                                      : 'border-slate-300 bg-white text-slate-800'
+                                    }`}
+                                />
+                              )}
+                            </td>
+                          )}
+
+                          <td className="py-1.5 px-2 text-right text-slate-500">
                             {l.productos?.unidad_medida}
                           </td>
 
                           {esBorrador && (
-                            <td className="py-2 px-2 text-right print:hidden">
+                            <td className="py-1.5 px-2 text-right print:hidden">
                               <button
+                                type="button"
                                 onClick={() => handleEliminarLinea(l.id)}
                                 className="text-slate-400 hover:text-red-600"
                               >
@@ -742,50 +1034,35 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
                     })}
 
                     {agregandoLinea && esBorrador && (
-                      <tr className="bg-teal-50/40 print:hidden">
-                        <td className="py-2 px-2">
-                          <select
+                      <tr className="bg-teal-50/30 print:hidden">
+                        <td className="py-1.5 px-2">
+                          <SelectorProductoOdoo
+                            productos={productos}
+                            valorActual=""
                             autoFocus
-                            value={nuevaLinea.producto_id}
-                            onChange={(e) =>
-                              setNuevaLinea({ ...nuevaLinea, producto_id: e.target.value })
-                            }
-                            className="w-full border border-slate-300 rounded-xs px-2 py-1 text-xs bg-white"
-                          >
-                            <option value="">Seleccionar producto...</option>
-                            {productos.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                [{p.codigo_barras}] {p.nombre} (Stock: {p.stock_actual}{' '}
-                                {p.unidad_medida})
-                              </option>
-                            ))}
-                          </select>
+                            placeholder="Escribe para buscar producto..."
+                            onSeleccionar={(prod) => handleSeleccionarProductoNuevo(prod)}
+                          />
                         </td>
-                        <td className="py-2 px-2 text-right">
+                        <td className="py-1.5 px-2 text-right">
                           <input
                             type="number"
                             step="0.01"
                             min="0.01"
-                            value={nuevaLinea.demanda}
-                            onChange={(e) =>
-                              setNuevaLinea({
-                                ...nuevaLinea,
-                                demanda: e.target.value,
-                              })
-                            }
-                            className="w-24 border border-slate-300 rounded-xs px-2 py-1 text-right text-xs bg-white"
+                            value={demandaNuevaLinea}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => setDemandaNuevaLinea(e.target.value)}
+                            className="w-20 border-b border-slate-300 px-1 py-1 text-right text-xs bg-transparent focus:outline-none focus:border-[#017E84]"
                           />
                         </td>
-                        <td colSpan={2} className="py-2 px-2 text-right space-x-1">
+                        {esEntrada && <td className="py-1.5 px-2 text-right text-slate-400">-</td>}
+                        <td className="py-1.5 px-2 text-right text-slate-400">-</td>
+                        <td className="py-1.5 px-2 text-right">
                           <button
-                            onClick={handleAgregarLinea}
-                            className="bg-[#714B67] text-white px-2.5 py-1 rounded-xs font-medium"
-                          >
-                            Guardar
-                          </button>
-                          <button
+                            type="button"
                             onClick={() => setAgregandoLinea(false)}
-                            className="text-slate-500 px-1.5 py-1"
+                            className="text-slate-400 hover:text-slate-600"
+                            title="Cancelar línea"
                           >
                             ✕
                           </button>
@@ -795,7 +1072,7 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
 
                     {esBorrador && !agregandoLinea && (
                       <tr className="print:hidden">
-                        <td colSpan={4} className="py-2.5 px-2">
+                        <td colSpan={esEntrada ? 5 : 4} className="py-2.5 px-2">
                           <button
                             type="button"
                             onClick={() => setAgregandoLinea(true)}
@@ -808,6 +1085,18 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
                     )}
                   </tbody>
                 </table>
+
+                {/* Total de compra en Recepciones */}
+                {esEntrada && lineas.length > 0 && (
+                  <div className="mt-4 pt-3 border-t border-slate-200 flex justify-end text-xs">
+                    <div className="bg-slate-50 border border-slate-200 rounded-xs px-4 py-2 text-right">
+                      <span className="text-slate-500 mr-3">Total estimado de recepción:</span>
+                      <span className="text-sm font-bold text-slate-800">
+                        ${totalRecepcion.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -854,7 +1143,7 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <PadFirma
                     titulo={
-                      transferencia.tipo === 'ENTRADA'
+                      esEntrada
                         ? 'Entrega (Proveedor / Transportista)'
                         : 'Entrega (Almacén)'
                     }
@@ -873,7 +1162,7 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
 
                   <PadFirma
                     titulo={
-                      transferencia.tipo === 'ENTRADA'
+                      esEntrada
                         ? 'Recibe (Almacén)'
                         : 'Recibe (Cliente / Destinatario)'
                     }
@@ -925,9 +1214,8 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
                 }
                 value={textoChatter}
                 onChange={(e) => setTextoChatter(e.target.value)}
-                className={`w-full border rounded-xs p-2 text-xs ${
-                  modoChatter === 'nota' ? 'bg-amber-50 border-amber-200' : 'bg-white'
-                }`}
+                className={`w-full border rounded-xs p-2 text-xs ${modoChatter === 'nota' ? 'bg-amber-50 border-amber-200' : 'bg-white'
+                  }`}
               />
               <button
                 type="submit"
@@ -955,11 +1243,10 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
                     </span>
                   </div>
                   <div
-                    className={`mt-0.5 text-slate-700 ${
-                      m.es_nota_interna
+                    className={`mt-0.5 text-slate-700 ${m.es_nota_interna
                         ? 'bg-amber-50/80 p-1.5 rounded-xs border border-amber-100'
                         : ''
-                    }`}
+                      }`}
                   >
                     {m.mensaje}
                   </div>
@@ -970,5 +1257,13 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
         </div>
       </div>
     </div>
+  );
+}
+
+export default function FichaTransferenciaPage({ params }: { params: Promise<{ id: string }> }) {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Cargando documento...</div>}>
+      <FichaTransferenciaContenido params={params} />
+    </Suspense>
   );
 }

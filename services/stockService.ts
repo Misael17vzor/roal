@@ -1,6 +1,22 @@
 import { supabase } from '../lib/supabase';
 import { LineaTransferencia, MensajeChatter, Perfil, Producto, Transferencia } from '../types/stock';
 
+export const CATEGORIAS_ROBLES = [
+  '01 INSUMOS',
+  '02 EMBUTIDOS',
+  '03 PAPAS',
+  '04 PROTEINAS',
+  '05 VEGETALES',
+  '06 SALSAS',
+  '07 DULCES',
+  '08 DESECHABLES',
+  '09 CAJAS',
+  '10 PROCESADO',
+  '11 CERVEZAS',
+  '12 LICORES Y VINOS',
+  '13 FRUTAS Y COMPLEMENTOS DE BARRA',
+] as const;
+
 export const inventarioService = {
   // === SESIÓN Y PERFILES ===
   async obtenerSesionYPerfil() {
@@ -81,12 +97,11 @@ export const inventarioService = {
     }
     return { data: data as Transferencia | null, error };
   },
-
   async obtenerTransferenciaPorId(id: number) {
     const { data: transferencia } = await supabase.from('transferencias').select('*').eq('id', id).single();
     const { data: lineas } = await supabase
       .from('transferencia_lineas')
-      .select('*, productos(nombre, unidad_medida, codigo_barras)')
+      .select('*, productos(nombre, unidad_medida, codigo_barras, costo)')
       .eq('transferencia_id', id)
       .order('id', { ascending: true });
     const { data: mensajes } = await supabase
@@ -106,12 +121,19 @@ export const inventarioService = {
     return supabase.from('transferencias').update(datos).eq('id', id).select().single();
   },
 
-  async agregarLinea(transferenciaId: number, productoId: number, demanda: number, cantidadReal?: number) {
+  async agregarLinea(
+    transferenciaId: number,
+    productoId: number,
+    demanda: number,
+    cantidadReal?: number,
+    costoUnitario = 0
+  ) {
     return supabase.from('transferencia_lineas').insert([{
       transferencia_id: transferenciaId,
       producto_id: productoId,
       demanda,
       cantidad_real: cantidadReal ?? demanda,
+      costo_unitario: costoUnitario,
     }]);
   },
 
@@ -135,47 +157,84 @@ export const inventarioService = {
     }]);
   },
 
+  async actualizarLinea(
+    lineaId: number,
+    datos: { producto_id?: number; demanda?: number; cantidad_real?: number; costo_unitario?: number }
+  ) {
+    return supabase
+      .from('transferencia_lineas')
+      .update(datos)
+      .eq('id', lineaId);
+  },
+
   // === ARITMÉTICA DE INVENTARIO DESDE CÓDIGO ===
   async aplicarMovimientoStock(
     tipo: 'ENTRADA' | 'SALIDA',
-    items: { producto_id: number; cantidad: number }[]
+    items: { producto_id: number; cantidad: number; costo_unitario?: number }[]
   ) {
     const productosActuales = await this.listarProductos();
 
-    // Agrupar cantidades por producto_id por si un mismo producto aparece en 2 líneas
-    const acumuladoPorProducto = new Map<number, number>();
+    const acumuladoPorProducto = new Map<number, { cantidad: number; ultimoCosto?: number }>();
     for (const item of items) {
-      const prev = acumuladoPorProducto.get(item.producto_id) || 0;
-      acumuladoPorProducto.set(item.producto_id, prev + Number(item.cantidad || 0));
+      const prev = acumuladoPorProducto.get(item.producto_id) || { cantidad: 0 };
+      acumuladoPorProducto.set(item.producto_id, {
+        cantidad: prev.cantidad + Number(item.cantidad || 0),
+        ultimoCosto: item.costo_unitario !== undefined ? item.costo_unitario : prev.ultimoCosto,
+      });
     }
 
-    // Validar que haya stock suficiente antes de descontar en salidas
     if (tipo === 'SALIDA') {
-      for (const [productoId, cantidadSalida] of acumuladoPorProducto.entries()) {
+      for (const [productoId, info] of acumuladoPorProducto.entries()) {
         const prod = productosActuales.find((p) => p.id === productoId);
         if (!prod) continue;
-        if (Number(prod.stock_actual || 0) < cantidadSalida) {
+        if (Number(prod.stock_actual || 0) < info.cantidad) {
           return {
             error: new Error(
-              `Stock insuficiente para "${prod.nombre}". Disponible: ${prod.stock_actual} ${prod.unidad_medida}, intentando entregar: ${cantidadSalida}.`
+              `Stock insuficiente para "${prod.nombre}". Disponible: ${prod.stock_actual} ${prod.unidad_medida}, intentando entregar: ${info.cantidad}.`
             ),
           };
         }
       }
     }
 
-    // Aplicar suma (ENTRADA) o resta (SALIDA) exacta
-    for (const [productoId, cantidad] of acumuladoPorProducto.entries()) {
+    for (const [productoId, info] of acumuladoPorProducto.entries()) {
       const prod = productosActuales.find((p) => p.id === productoId);
       if (!prod) continue;
 
-      const delta = tipo === 'ENTRADA' ? cantidad : -cantidad;
+      const delta = tipo === 'ENTRADA' ? info.cantidad : -info.cantidad;
       const nuevoStock = Number((Number(prod.stock_actual || 0) + delta).toFixed(4));
 
-      const { error } = await this.guardarProducto({ stock_actual: nuevoStock }, prod.id);
+      const payloadActualizar: Partial<Producto> = { stock_actual: nuevoStock };
+
+      // Si es recepción (ENTRADA) y se capturó un costo válido, actualiza el costo en el catálogo
+      if (tipo === 'ENTRADA' && info.ultimoCosto !== undefined && info.ultimoCosto > 0) {
+        payloadActualizar.costo = info.ultimoCosto;
+      }
+
+      const { error } = await this.guardarProducto(payloadActualizar, prod.id);
       if (error) return { error };
     }
 
     return { error: null };
+  },
+
+  // === REPORTES Y EXISTENCIAS ===
+  async listarLineasPendientes() {
+    const { data, error } = await supabase
+      .from('transferencia_lineas')
+      .select('producto_id, demanda, cantidad_real, transferencias!inner(tipo, estado)')
+      .in('transferencias.estado', ['Borrador', 'Disponible']);
+
+    if (error) {
+      console.error('Error al consultar líneas pendientes:', error.message);
+      return [];
+    }
+
+    return (data || []) as unknown as {
+      producto_id: number;
+      demanda: number;
+      cantidad_real: number;
+      transferencias: { tipo: 'ENTRADA' | 'SALIDA'; estado: string };
+    }[];
   },
 };

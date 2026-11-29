@@ -9,6 +9,7 @@ function ListaOperacionesContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const tipoParam = searchParams.get('tipo') as 'ENTRADA' | 'SALIDA' | null;
+  const filtroParam = searchParams.get('filtro'); // 'demora' | 'espera' | 'pendientes' | 'hoy' | 'proximas'
 
   const [transferencias, setTransferencias] = useState<Transferencia[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -55,12 +56,32 @@ function ListaOperacionesContent() {
     }
   };
 
-  const transferenciasFiltradas = transferencias.filter(
-    (t) =>
-      t.folio.toLowerCase().includes(busqueda.toLowerCase()) ||
-      (t.contacto || '').toLowerCase().includes(busqueda.toLowerCase()) ||
-      (t.documento_origen || '').toLowerCase().includes(busqueda.toLowerCase())
-  );
+  const transferenciasFiltradas = transferencias.filter((t) => {
+    const q = busqueda.toLowerCase();
+    const coincideTexto =
+      t.folio.toLowerCase().includes(q) ||
+      (t.contacto || '').toLowerCase().includes(q) ||
+      (t.documento_origen || '').toLowerCase().includes(q);
+
+    if (!coincideTexto) return false;
+
+    if (!filtroParam) return true;
+
+    const esPendiente = t.estado === 'Borrador' || t.estado === 'Disponible';
+    if (filtroParam === 'pendientes') return esPendiente;
+    if (filtroParam === 'espera') return t.estado === 'Borrador';
+
+    const hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+    const fecha = t.fecha_programada ? new Date(t.fecha_programada) : new Date();
+    fecha.setHours(0, 0, 0, 0);
+
+    if (filtroParam === 'demora') return esPendiente && fecha.getTime() < hoy.getTime();
+    if (filtroParam === 'hoy') return esPendiente && fecha.getTime() === hoy.getTime();
+    if (filtroParam === 'proximas') return esPendiente && fecha.getTime() > hoy.getTime();
+
+    return true;
+  });
 
   const titulo =
     tipoParam === 'ENTRADA'
