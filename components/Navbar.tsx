@@ -1,174 +1,218 @@
 'use client';
 
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { Suspense, useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '../lib/supabase';
 import { inventarioService } from '../services/stockService';
 import { Perfil } from '../types/stock';
 
 function NavbarContenido() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+
   const [perfil, setPerfil] = useState<Perfil | null>(null);
-  const [alertasStock, setAlertasStock] = useState(0);
-  const [verificando, setVerificando] = useState(true);
+  const [menuAbierto, setMenuAbierto] = useState<'ninguno' | 'operaciones' | 'reportes'>('ninguno');
+
+  const navMenusRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (pathname === '/login') {
-      setVerificando(false);
-      return;
-    }
+    inventarioService.obtenerSesionYPerfil().then(({ perfil: p }) => {
+      setPerfil(p);
+    });
+  }, [pathname]);
 
-    let activo = true;
-
-    const timeoutId = setTimeout(() => {
-      if (activo) window.location.replace('/login');
-    }, 3500);
-
-    const validarAcceso = async () => {
-      try {
-        const { data: { session }, error } = await supabase.auth.getSession();
-        if (!activo) return;
-        clearTimeout(timeoutId);
-
-        if (error || !session?.user) {
-          window.location.replace('/login');
-          return;
-        }
-
-        const { perfil: perfilData } = await inventarioService.obtenerSesionYPerfil();
-        if (!activo) return;
-
-        const rol = perfilData?.rol || 'comprador';
-        const esClientePortal = rol === 'estacion33' || rol === 'comprador';
-
-        if (esClientePortal && pathname !== '/pedidos') {
-          window.location.replace('/pedidos');
-          return;
-        }
-
-        if (rol === 'almacenista' && pathname.startsWith('/configuracion')) {
-          window.location.replace('/');
-          return;
-        }
-
-        setPerfil(perfilData);
-        setVerificando(false);
-
-        if (!esClientePortal) {
-          const prods = await inventarioService.listarProductos();
-          if (activo) {
-            setAlertasStock(
-              prods.filter((p) => Number(p.stock_actual) <= Number(p.stock_minimo)).length
-            );
-          }
-        }
-      } catch {
-        if (activo) {
-          clearTimeout(timeoutId);
-          window.location.replace('/login');
-        }
+  // Cerrar menús desplegables al hacer clic fuera
+  useEffect(() => {
+    const manejarClickFuera = (e: MouseEvent) => {
+      if (navMenusRef.current && !navMenusRef.current.contains(e.target as Node)) {
+        setMenuAbierto('ninguno');
       }
     };
+    document.addEventListener('mousedown', manejarClickFuera);
+    return () => document.removeEventListener('mousedown', manejarClickFuera);
+  }, []);
 
-    validarAcceso();
-
-    return () => {
-      activo = false;
-      clearTimeout(timeoutId);
-    };
-  }, [pathname]);
+  // Cerrar menús al cambiar de ruta o parámetro
+  const tipoQuery = searchParams.get('tipo');
+  useEffect(() => {
+    setMenuAbierto('ninguno');
+  }, [pathname, tipoQuery]);
 
   if (pathname === '/login') return null;
 
-  if (verificando) {
-    return (
-      <div className="fixed inset-0 bg-[#f9fafb] z-50 flex flex-col items-center justify-center gap-3 text-xs text-slate-500">
-        <span>Verificando permisos...</span>
-      </div>
-    );
-  }
-
-  const rol = perfil?.rol || 'comprador';
-  const esAdmin = rol === 'admin';
-  const esClientePortal = rol === 'estacion33' || rol === 'comprador';
-
-  const handleLogout = async () => {
+  const handleSalir = async () => {
     await supabase.auth.signOut();
-    window.location.replace('/login');
+    router.push('/login');
   };
 
-  const navItem = (href: string, label: string) => {
-    const activo = href === '/' ? pathname === '/' : pathname.startsWith(href);
-    return (
-      <Link
-        href={href}
-        className={`px-2.5 py-1 rounded transition whitespace-nowrap ${
-          activo ? 'bg-slate-100 font-semibold text-slate-900' : 'hover:bg-slate-50 text-slate-700'
-        }`}
-      >
-        {label}
-      </Link>
-    );
-  };
+  const rol = perfil?.rol;
+  const esAdmin = rol === 'admin';
+  const esStaff = rol === 'admin' || rol === 'almacenista';
+
+  const enSeccionOperaciones = pathname.startsWith('/operaciones');
+  const enSeccionReportes = pathname.startsWith('/reportes');
+
+  const claseLink = (activo: boolean) =>
+    `px-2.5 py-1.5 rounded-xs text-xs transition ${
+      activo
+        ? 'bg-slate-100 font-semibold text-slate-900'
+        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium'
+    }`;
 
   return (
-    <header className="bg-white border-b border-slate-200 px-3 sm:px-4 min-h-11 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs sticky top-0 z-20">
-      <div className="flex items-center gap-3 sm:gap-5 overflow-x-auto">
+    <header className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-40 print:hidden">
+      {/* Izquierda: Logo + Enlaces */}
+      <div ref={navMenusRef} className="flex flex-wrap items-center gap-1 sm:gap-2">
         <Link
-          href={esClientePortal ? '/pedidos' : '/'}
-          className="flex items-center gap-2 font-semibold text-slate-800 shrink-0"
+          href={esStaff ? '/' : '/pedidos'}
+          className="flex items-center gap-2 mr-3 text-slate-800 font-bold text-sm"
         >
-          <span className="w-6 h-6 rounded bg-gradient-to-br from-amber-500 via-[#714B67] to-purple-800 flex items-center justify-center text-white text-xs font-bold">
-            ROAL
+          <span className="w-6 h-6 rounded-xs bg-[#714B67] text-white text-xs font-bold flex items-center justify-center">
+            GR
           </span>
-          <span className="text-[15px]">
-            {esClientePortal ? 'Pedidos ROAL' : 'Inventario'}
-          </span>
+          <span>Inventario</span>
         </Link>
 
-        {esClientePortal ? (
-          <nav className="flex items-center gap-1 text-[13px]">
-            {navItem('/pedidos', 'Levantar Pedido')}
-          </nav>
-        ) : (
-          <nav className="flex items-center gap-1 text-[12px] sm:text-[13px]">
-            {navItem('/', 'Inicio')}
-            {navItem('/pedidos', 'Levantar Pedido')}
-            {navItem('/operaciones', 'Operaciones')}
-            {navItem('/productos', 'Productos')}
-            {navItem('/reportes', 'Reportes')}
-            {esAdmin && navItem('/configuracion', 'Configuración')}
-          </nav>
+        {esStaff && (
+          <Link href="/" className={claseLink(pathname === '/')}>
+            Inicio
+          </Link>
+        )}
+
+        <Link href="/pedidos" className={claseLink(pathname.startsWith('/pedidos'))}>
+          Levantar Pedido
+        </Link>
+
+        {esStaff && (
+          <>
+            {/* MENÚ DESPLEGABLE DE OPERACIONES */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() =>
+                  setMenuAbierto((prev) => (prev === 'operaciones' ? 'ninguno' : 'operaciones'))
+                }
+                className={`${claseLink(enSeccionOperaciones)} inline-flex items-center gap-1`}
+              >
+                <span>Operaciones</span>
+                <span className="text-[10px] text-slate-400">
+                  {menuAbierto === 'operaciones' ? '▲' : '▼'}
+                </span>
+              </button>
+
+              {menuAbierto === 'operaciones' && (
+                <div className="absolute left-0 top-full mt-1 w-56 bg-white border border-slate-200 rounded-xs shadow-lg py-1 z-50 text-xs">
+                  <Link
+                    href="/operaciones?tipo=ENTRADA"
+                    className={`block px-3.5 py-2 transition ${
+                      enSeccionOperaciones && tipoQuery === 'ENTRADA'
+                        ? 'bg-teal-50 text-[#017E84] font-semibold'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div>Recepciones</div>
+                    <div className="text-[10px] text-slate-400 font-normal">
+                      Entradas de mercancía y compras
+                    </div>
+                  </Link>
+
+                  <Link
+                    href="/operaciones?tipo=SALIDA"
+                    className={`block px-3.5 py-2 border-t border-slate-100 transition ${
+                      enSeccionOperaciones && tipoQuery === 'SALIDA'
+                        ? 'bg-teal-50 text-[#017E84] font-semibold'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div>Órdenes de entrega</div>
+                    <div className="text-[10px] text-slate-400 font-normal">
+                      Salidas, pedidos y despachos
+                    </div>
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            <Link href="/productos" className={claseLink(pathname.startsWith('/productos'))}>
+              Productos
+            </Link>
+
+            {/* MENÚ DESPLEGABLE DE REPORTES */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() =>
+                  setMenuAbierto((prev) => (prev === 'reportes' ? 'ninguno' : 'reportes'))
+                }
+                className={`${claseLink(enSeccionReportes)} inline-flex items-center gap-1`}
+              >
+                <span>Reportes</span>
+                <span className="text-[10px] text-slate-400">
+                  {menuAbierto === 'reportes' ? '▲' : '▼'}
+                </span>
+              </button>
+
+              {menuAbierto === 'reportes' && (
+                <div className="absolute left-0 top-full mt-1 w-56 bg-white border border-slate-200 rounded-xs shadow-lg py-1 z-50 text-xs">
+                  <Link
+                    href="/reportes"
+                    className={`block px-3.5 py-2 transition ${
+                      pathname === '/reportes'
+                        ? 'bg-teal-50 text-[#017E84] font-semibold'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div>Análisis de movimientos</div>
+                    <div className="text-[10px] text-slate-400 font-normal">
+                      Tabla dinámica y gráficas de stock
+                    </div>
+                  </Link>
+
+                  {esAdmin && (
+                    <Link
+                      href="/reportes/precios"
+                      className={`block px-3.5 py-2 border-t border-slate-100 transition ${
+                        pathname === '/reportes/precios'
+                          ? 'bg-teal-50 text-[#017E84] font-semibold'
+                          : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div>Histórico de precios</div>
+                      <div className="text-[10px] text-slate-400 font-normal">
+                        Compra, Venta Normal y Estación 33
+                      </div>
+                    </Link>
+                  )}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {esAdmin && (
+          <Link href="/configuracion" className={claseLink(pathname.startsWith('/configuracion'))}>
+            Configuración
+          </Link>
         )}
       </div>
 
-      <div className="flex items-center gap-2.5 shrink-0">
-        {!esClientePortal && (
-          <Link
-            href="/productos"
-            className="relative p-1 text-slate-600 hover:bg-slate-100 rounded"
-            title="Stock bajo"
-          >
-            <span>💬</span>
-            <span className="absolute -top-1 -right-1 bg-[#017E84] text-white text-[10px] font-bold px-1 rounded-full">
-              {alertasStock}
+      {/* Derecha: Usuario activo + Salir */}
+      <div className="flex items-center gap-2.5 text-xs">
+        {perfil && (
+          <div className="flex items-center gap-2">
+            <span className="text-slate-600 font-medium hidden sm:inline">{perfil.nombre}</span>
+            <span className="w-6 h-6 rounded-xs bg-[#714B67] text-white font-bold flex items-center justify-center uppercase text-[11px]">
+              {(perfil.nombre || perfil.email || 'U')[0]}
             </span>
-          </Link>
+          </div>
         )}
-        <span className="text-slate-600 font-medium hidden sm:inline">
-          {perfil?.nombre || perfil?.email}
-        </span>
-        <span
-          className={`w-6 h-6 rounded flex items-center justify-center font-bold text-white uppercase ${
-            esAdmin ? 'bg-[#714B67]' : 'bg-[#017E84]'
-          }`}
-        >
-          {(perfil?.nombre || perfil?.email || 'U')[0]}
-        </span>
+
         <button
-          onClick={handleLogout}
-          className="text-slate-500 hover:text-red-600 border border-slate-200 px-2 py-0.5 rounded"
+          type="button"
+          onClick={handleSalir}
+          className="border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium px-2.5 py-1 rounded-xs"
         >
           Salir
         </button>
@@ -177,9 +221,9 @@ function NavbarContenido() {
   );
 }
 
-export default function NavbarROAL() {
+export default function Navbar() {
   return (
-    <Suspense fallback={<div className="h-11 bg-white border-b border-slate-200" />}>
+    <Suspense fallback={<header className="h-11 bg-white border-b border-slate-200 print:hidden" />}>
       <NavbarContenido />
     </Suspense>
   );

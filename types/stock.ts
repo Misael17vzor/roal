@@ -72,3 +72,23 @@ export interface MensajeChatter {
   es_nota_interna: boolean;
   created_at: string;
 }
+
+export interface HistorialPrecio {
+  id: number;
+  producto_id: number;
+  costo_anterior: number | null;
+  costo_nuevo: number;
+  precio_otros_anterior: number | null;
+  precio_otros_nuevo: number;
+  precio_est33_anterior: number | null;
+  precio_est33_nuevo: number;
+  motivo: string;
+  usuario_email: string;
+  created_at: string;
+  productos?: {
+    nombre: string;
+    codigo_barras: string;
+    unidad_medida: string;
+    categoria?: string;
+  };
+}

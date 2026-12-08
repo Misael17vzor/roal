@@ -270,4 +270,25 @@ export const inventarioService = {
       transferencias: { tipo: 'ENTRADA' | 'SALIDA'; estado: string };
     }[];
   },
+
+  // === HISTORIAL DE PRECIOS ===
+  async listarHistorialPrecios(productoId?: number) {
+    let query = supabase
+      .from('productos_historial_precios')
+      .select('*, productos(nombre, codigo_barras, unidad_medida, categoria)')
+      .order('created_at', { ascending: false })
+      .limit(300);
+
+    if (productoId) {
+      query = query.eq('producto_id', productoId);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      console.error('Error al listar historial de precios:', error.message);
+      return [];
+    }
+    return data || [];
+  },
 };
+
