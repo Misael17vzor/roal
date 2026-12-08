@@ -61,7 +61,7 @@ export default function LoginPage() {
       <div className="bg-white w-full max-w-sm rounded-lg shadow-md border border-slate-200 p-8 space-y-5">
         <div className="flex flex-col items-center">
           <div className="w-11 h-11 rounded-lg bg-[#714B67] flex items-center justify-center text-white font-bold text-xl mb-3">
-            GR
+          ROAL
           </div>
           <h1 className="text-xl font-bold text-slate-800">ROAL</h1>
           <p className="text-xs text-slate-500 mt-1">

@@ -26,6 +26,8 @@ export default function PortalPedidosPage() {
   const [busqueda, setBusqueda] = useState('');
   const [categoriaFiltro, setCategoriaFiltro] = useState('TODAS');
   const [carrito, setCarrito] = useState<ItemCarrito[]>([]);
+  // Estado auxiliar para permitir escribir decimales cómodamente en los inputs
+  const [inputsTexto, setInputsTexto] = useState<Record<number, string>>({});
   const [fechaEntrega, setFechaEntrega] = useState('');
   const [notaPedido, setNotaPedido] = useState('');
 
@@ -83,26 +85,50 @@ export default function PortalPedidosPage() {
     cargarTodo();
   }, []);
 
-  const agregarAlCarrito = (prod: Producto) => {
+  // Establece la cantidad exacta de un producto en el carrito (0 lo elimina)
+  const fijarCantidadProducto = (prod: Producto, nuevaCant: number) => {
+    const limpia = Number.isNaN(nuevaCant) || nuevaCant < 0 ? 0 : Number(nuevaCant.toFixed(4));
+
+    setInputsTexto((prev) => ({
+      ...prev,
+      [prod.id]: limpia > 0 ? String(limpia) : '',
+    }));
+
     setCarrito((prev) => {
+      if (limpia <= 0) {
+        return prev.filter((item) => item.producto.id !== prod.id);
+      }
       const existe = prev.find((item) => item.producto.id === prod.id);
       if (existe) {
         return prev.map((item) =>
-          item.producto.id === prod.id ? { ...item, cantidad: item.cantidad + 1 } : item
+          item.producto.id === prod.id ? { ...item, cantidad: limpia } : item
         );
       }
-      return [...prev, { producto: prod, cantidad: 1 }];
+      return [...prev, { producto: prod, cantidad: limpia }];
     });
   };
 
-  const actualizarCantidadCarrito = (productoId: number, nuevaCant: number) => {
-    if (nuevaCant <= 0) {
-      setCarrito((prev) => prev.filter((i) => i.producto.id !== productoId));
+  const manejarCambioInput = (prod: Producto, valorTexto: string) => {
+    setInputsTexto((prev) => ({ ...prev, [prod.id]: valorTexto }));
+
+    if (valorTexto.trim() === '') {
+      setCarrito((prev) => prev.filter((item) => item.producto.id !== prod.id));
       return;
     }
-    setCarrito((prev) =>
-      prev.map((i) => (i.producto.id === productoId ? { ...i, cantidad: nuevaCant } : i))
-    );
+
+    const num = parseFloat(valorTexto);
+    if (!Number.isNaN(num) && num >= 0) {
+      setCarrito((prev) => {
+        if (num === 0) return prev.filter((item) => item.producto.id !== prod.id);
+        const existe = prev.find((item) => item.producto.id === prod.id);
+        if (existe) {
+          return prev.map((item) =>
+            item.producto.id === prod.id ? { ...item, cantidad: num } : item
+          );
+        }
+        return [...prev, { producto: prod, cantidad: num }];
+      });
+    }
   };
 
   const totalPedido = carrito.reduce(
@@ -197,6 +223,7 @@ export default function PortalPedidosPage() {
       });
 
       setCarrito([]);
+      setInputsTexto({});
       setNotaPedido('');
       if (esStaff) {
         setNombreClienteManual('');
@@ -272,6 +299,7 @@ export default function PortalPedidosPage() {
       </div>
 
       <div className="p-4 max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        {/* COLUMNA IZQUIERDA (2/3): Catálogo de productos */}
         <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xs p-4 shadow-2xs space-y-3">
           <div className="flex flex-wrap gap-2">
             <input
@@ -297,7 +325,7 @@ export default function PortalPedidosPage() {
 
           <div className="overflow-x-auto max-h-[65vh] overflow-y-auto border border-slate-100 rounded-xs">
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
+              <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold z-10">
                 <tr>
                   <th className="py-2 px-3">Código</th>
                   <th className="py-2 px-3">Producto</th>
@@ -310,16 +338,26 @@ export default function PortalPedidosPage() {
                     </>
                   )}
                   <th className="py-2 px-3 text-right bg-slate-100/80">Precio Aplicado</th>
-                  <th className="py-2 px-3 text-right w-24">Agregar</th>
+                  <th className="py-2 px-3 text-center w-36">Cantidad a pedir</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {productosVisibles.map((p) => {
                   const precioActivo = obtenerPrecioActivo(p);
                   const enCarrito = carrito.find((c) => c.producto.id === p.id);
+                  const cantidadActual = enCarrito?.cantidad || 0;
+                  const valorInput =
+                    inputsTexto[p.id] !== undefined
+                      ? inputsTexto[p.id]
+                      : cantidadActual > 0
+                      ? String(cantidadActual)
+                      : '';
 
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50">
+                    <tr
+                      key={p.id}
+                      className={`hover:bg-slate-50 ${cantidadActual > 0 ? 'bg-teal-50/40' : ''}`}
+                    >
                       <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
                         {p.codigo_barras}
                       </td>
@@ -356,14 +394,42 @@ export default function PortalPedidosPage() {
                         ${precioActivo.toFixed(2)}
                       </td>
 
-                      <td className="py-2 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => agregarAlCarrito(p)}
-                          className="bg-[#017E84] hover:bg-[#01656a] text-white font-semibold px-2.5 py-1 rounded-xs text-[11px]"
-                        >
-                          {enCarrito ? `+1 (${enCarrito.cantidad})` : '+ Pedir'}
-                        </button>
+                      {/* Control directo: botón - / input numérico editable / botón + */}
+                      <td className="py-1.5 px-3">
+                        <div className="flex items-center justify-center">
+                          <button
+                            type="button"
+                            disabled={cantidadActual <= 0}
+                            onClick={() => fijarCantidadProducto(p, Math.max(0, cantidadActual - 1))}
+                            title="Restar 1"
+                            className="w-7 h-7 flex items-center justify-center border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 rounded-l-xs font-bold text-slate-700"
+                          >
+                            -
+                          </button>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            placeholder="0"
+                            value={valorInput}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => manejarCambioInput(p, e.target.value)}
+                            onBlur={() => fijarCantidadProducto(p, cantidadActual)}
+                            className={`w-16 h-7 border-y border-slate-300 text-center text-xs font-bold focus:outline-none focus:border-[#017E84] ${
+                              cantidadActual > 0
+                                ? 'bg-teal-50 text-[#017E84]'
+                                : 'bg-white text-slate-700'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => fijarCantidadProducto(p, cantidadActual + 1)}
+                            title="Sumar 1"
+                            className="w-7 h-7 flex items-center justify-center border border-slate-300 bg-[#017E84] hover:bg-[#01656a] text-white rounded-r-xs font-bold"
+                          >
+                            +
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -373,6 +439,7 @@ export default function PortalPedidosPage() {
           </div>
         </div>
 
+        {/* COLUMNA DERECHA (1/3): Resumen del Pedido Actual */}
         <div className="space-y-4">
           <div className="bg-white border border-slate-200 rounded-xs p-4 shadow-2xs space-y-3">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
@@ -427,12 +494,17 @@ export default function PortalPedidosPage() {
 
             {carrito.length === 0 ? (
               <p className="text-xs text-slate-400 py-4 text-center">
-                Selecciona productos de la lista para armar el pedido.
+                Escribe la cantidad o usa +/- en la lista para armar el pedido.
               </p>
             ) : (
               <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                 {carrito.map((item) => {
                   const precioUnit = obtenerPrecioActivo(item.producto);
+                  const valTexto =
+                    inputsTexto[item.producto.id] !== undefined
+                      ? inputsTexto[item.producto.id]
+                      : String(item.cantidad);
+
                   return (
                     <div
                       key={item.producto.id}
@@ -453,20 +525,18 @@ export default function PortalPedidosPage() {
                       <div className="flex items-center gap-1">
                         <input
                           type="number"
-                          step="0.5"
+                          step="any"
                           min="0"
-                          value={item.cantidad}
-                          onChange={(e) =>
-                            actualizarCantidadCarrito(
-                              item.producto.id,
-                              parseFloat(e.target.value) || 0
-                            )
-                          }
+                          value={valTexto}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => manejarCambioInput(item.producto, e.target.value)}
+                          onBlur={() => fijarCantidadProducto(item.producto, item.cantidad)}
                           className="w-16 border border-slate-300 rounded-xs px-1.5 py-1 text-right font-semibold"
                         />
                         <button
                           type="button"
-                          onClick={() => actualizarCantidadCarrito(item.producto.id, 0)}
+                          onClick={() => fijarCantidadProducto(item.producto, 0)}
+                          title="Quitar del pedido"
                           className="text-slate-400 hover:text-red-600 px-1"
                         >
                           ✕
@@ -520,6 +590,7 @@ export default function PortalPedidosPage() {
             </div>
           </div>
 
+          {/* Historial de pedidos recientes */}
           <div className="bg-white border border-slate-200 rounded-xs p-4 shadow-2xs space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700 border-b border-slate-200 pb-2">
               {esStaff ? 'Últimos Pedidos Levantados' : 'Mis Pedidos Recientes'} ({misPedidos.length})

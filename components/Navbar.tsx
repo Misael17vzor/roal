@@ -120,10 +120,10 @@ function NavbarContenido() {
           className="flex items-center gap-2 font-semibold text-slate-800 shrink-0"
         >
           <span className="w-6 h-6 rounded bg-gradient-to-br from-amber-500 via-[#714B67] to-purple-800 flex items-center justify-center text-white text-xs font-bold">
-            GR
+            ROAL
           </span>
           <span className="text-[15px]">
-            {esClientePortal ? 'Pedidos Grupo Robles' : 'Inventario'}
+            {esClientePortal ? 'Pedidos ROAL' : 'Inventario'}
           </span>
         </Link>
 

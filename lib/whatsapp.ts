@@ -51,7 +51,7 @@ export function generarLinkWhatsAppPedido({
     total && total > 0 ? `\n*Total estimado:* $${total.toFixed(2)}` : '',
     nota ? `*Nota:* ${nota}` : '',
     '',
-    '_Enviado desde Sistema de Inventario Grupo Robles_',
+    '_Enviado desde Sistema de Inventario ROAL_',
   ].filter(Boolean);
 
   const textoCodificado = encodeURIComponent(lineasMensaje.join('\n'));

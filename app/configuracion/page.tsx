@@ -8,7 +8,7 @@ const ETIQUETAS_ROL: Record<RolUsuario, { label: string; badge: string; desc: st
   admin: {
     label: 'Administrador',
     badge: 'bg-[#714B67] text-white',
-    desc: 'Control total, precios, costos, reportes y alta de usuarios',
+    desc: 'Control total, precios, costos, reportes y alta/edición de usuarios',
   },
   almacenista: {
     label: 'Almacenista',
@@ -27,21 +27,29 @@ const ETIQUETAS_ROL: Record<RolUsuario, { label: string; badge: string; desc: st
   },
 };
 
+const FORM_VACIO = {
+  nombre: '',
+  usuario: '',
+  email: '',
+  telefono: '',
+  password: '',
+  rol: 'estacion33' as RolUsuario,
+};
+
 export default function ConfiguracionUsuariosPage() {
   const [perfiles, setPerfiles] = useState<Perfil[]>([]);
   const [perfilActual, setPerfilActual] = useState<Perfil | null>(null);
   const [cargando, setCargando] = useState(true);
-  const [creando, setCreando] = useState(false);
+  const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'err'; texto: string } | null>(null);
 
-  const [nuevoUsuario, setNuevoUsuario] = useState({
-    nombre: '',
-    usuario: '',
-    email: '',
-    telefono: '',
-    password: '',
-    rol: 'estacion33' as RolUsuario,
-  });
+  // Si editandoId es null, el formulario crea; si tiene un UUID, edita ese usuario
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [form, setForm] = useState(FORM_VACIO);
+
+  // Confirmación de eliminación
+  const [usuarioAEliminar, setUsuarioAEliminar] = useState<Perfil | null>(null);
+  const [eliminando, setEliminando] = useState(false);
 
   const cargar = async () => {
     setCargando(true);
@@ -58,47 +66,110 @@ export default function ConfiguracionUsuariosPage() {
     cargar();
   }, []);
 
-  const handleCrearUsuario = async (e: React.FormEvent) => {
+  const seleccionarParaEditar = (u: Perfil) => {
+    setMensaje(null);
+    setUsuarioAEliminar(null);
+    setEditandoId(u.id);
+    setForm({
+      nombre: u.nombre || '',
+      usuario: u.usuario || '',
+      email: u.email || '',
+      telefono: u.telefono || '',
+      password: '',
+      rol: u.rol,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const cancelarEdicion = () => {
+    setEditandoId(null);
+    setForm(FORM_VACIO);
+    setMensaje(null);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setMensaje(null);
-    setCreando(true);
+
+    if (!editandoId && form.password.trim().length < 6) {
+      setMensaje({ tipo: 'err', texto: 'La contraseña debe tener al menos 6 caracteres.' });
+      return;
+    }
+
+    if (editandoId && form.password && form.password.trim().length < 6) {
+      setMensaje({ tipo: 'err', texto: 'La nueva contraseña debe tener al menos 6 caracteres.' });
+      return;
+    }
+
+    setGuardando(true);
 
     try {
+      const esEdicion = Boolean(editandoId);
       const res = await fetch('/api/admin/usuarios', {
-        method: 'POST',
+        method: esEdicion ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nuevoUsuario),
+        body: JSON.stringify(esEdicion ? { id: editandoId, ...form } : form),
       });
       const data = await res.json();
 
       if (!res.ok) {
-        setMensaje({ tipo: 'err', texto: data.error || 'Error al registrar usuario.' });
+        setMensaje({
+          tipo: 'err',
+          texto: data.error || (esEdicion ? 'Error al actualizar usuario.' : 'Error al registrar usuario.'),
+        });
         return;
       }
 
       setMensaje({
         tipo: 'ok',
-        texto: `Usuario "${nuevoUsuario.nombre}" creado correctamente con rol ${ETIQUETAS_ROL[nuevoUsuario.rol].label}.`,
+        texto: esEdicion
+          ? `Datos de "${form.nombre}" actualizados correctamente.`
+          : `Usuario "${form.nombre}" creado correctamente con rol ${ETIQUETAS_ROL[form.rol].label}.`,
       });
-      setNuevoUsuario({
-        nombre: '',
-        usuario: '',
-        email: '',
-        telefono: '',
-        password: '',
-        rol: 'estacion33',
-      });
+
+      setEditandoId(null);
+      setForm(FORM_VACIO);
       await cargar();
     } catch {
-      setMensaje({ tipo: 'err', texto: 'Error de red al crear usuario.' });
+      setMensaje({ tipo: 'err', texto: 'Error de red al guardar los datos del usuario.' });
     } finally {
-      setCreando(false);
+      setGuardando(false);
     }
   };
 
-  const handleCambiarRol = async (id: string, rol: RolUsuario) => {
-    await inventarioService.actualizarRol(id, rol as 'admin' | 'almacenista');
-    await cargar();
+  const confirmarEliminacion = async () => {
+    if (!usuarioAEliminar || eliminando) return;
+
+    setEliminando(true);
+    setMensaje(null);
+
+    try {
+      const res = await fetch(`/api/admin/usuarios?id=${encodeURIComponent(usuarioAEliminar.id)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setMensaje({ tipo: 'err', texto: data.error || 'No se pudo eliminar el usuario.' });
+        return;
+      }
+
+      if (editandoId === usuarioAEliminar.id) {
+        setEditandoId(null);
+        setForm(FORM_VACIO);
+      }
+
+      setMensaje({
+        tipo: 'ok',
+        texto: `Usuario "${usuarioAEliminar.nombre}" eliminado del sistema.`,
+      });
+      setUsuarioAEliminar(null);
+      await cargar();
+    } catch {
+      setMensaje({ tipo: 'err', texto: 'Error de red al eliminar usuario.' });
+    } finally {
+      setEliminando(false);
+    }
   };
 
   if (cargando) {
@@ -113,6 +184,8 @@ export default function ConfiguracionUsuariosPage() {
     );
   }
 
+  const infoRolActual = ETIQUETAS_ROL[form.rol] || ETIQUETAS_ROL.comprador;
+
   return (
     <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
       <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between">
@@ -122,26 +195,54 @@ export default function ConfiguracionUsuariosPage() {
         <span className="text-xs text-slate-500">{perfiles.length} usuarios registrados</span>
       </div>
 
-      <div className="p-4 max-w-6xl mx-auto space-y-6">
-        {/* Formulario de Alta de Usuario */}
-        <div className="bg-white border border-slate-200 rounded-xs p-5 shadow-2xs">
-          <h2 className="text-xs font-bold uppercase tracking-wide text-slate-700 mb-4">
-            Dar de alta nuevo usuario
-          </h2>
+      <div className="p-4 max-w-6xl mx-auto space-y-5">
+        {mensaje && (
+          <div
+            className={`p-3 rounded-xs text-xs border ${
+              mensaje.tipo === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-700'
+            }`}
+          >
+            {mensaje.texto}
+          </div>
+        )}
 
-          {mensaje && (
-            <div
-              className={`mb-4 p-2.5 rounded-xs text-xs border ${
-                mensaje.tipo === 'ok'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-red-50 border-red-200 text-red-700'
+        {/* FORMULARIO UNIFICADO (ALTA Y EDICIÓN AL DAR CLIC EN UN USUARIO) */}
+        <div
+          className={`rounded-xs p-5 shadow-2xs transition ${
+            editandoId
+              ? 'bg-amber-50/50 border-2 border-[#017E84]'
+              : 'bg-white border border-slate-200'
+          }`}
+        >
+          <div className="flex items-center justify-between mb-4">
+            <h2
+              className={`text-xs font-bold uppercase tracking-wide ${
+                editandoId ? 'text-[#017E84]' : 'text-slate-700'
               }`}
             >
-              {mensaje.texto}
-            </div>
-          )}
+              {editandoId
+                ? `Editando usuario: ${form.nombre || form.email}`
+                : 'Dar de alta nuevo usuario'}
+            </h2>
 
-          <form onSubmit={handleCrearUsuario} className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            {editandoId && (
+              <button
+                type="button"
+                onClick={cancelarEdicion}
+                className="text-xs text-slate-600 hover:text-slate-900 font-semibold underline"
+              >
+                + Volver a modo crear nuevo
+              </button>
+            )}
+          </div>
+
+          <form
+            onSubmit={handleSubmit}
+            autoComplete="off"
+            className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs"
+          >
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
                 Nombre completo / Sucursal *
@@ -149,10 +250,11 @@ export default function ConfiguracionUsuariosPage() {
               <input
                 type="text"
                 required
+                autoComplete="off"
                 placeholder="Ej. Estación 33 Pino Suárez"
-                value={nuevoUsuario.nombre}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, nombre: e.target.value })}
-                className="w-full border border-slate-300 rounded-xs px-2.5 py-1.5 focus:border-[#017E84] focus:outline-none"
+                value={form.nombre}
+                onChange={(e) => setForm({ ...form, nombre: e.target.value })}
+                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 focus:border-[#017E84] focus:outline-none"
               />
             </div>
 
@@ -163,10 +265,12 @@ export default function ConfiguracionUsuariosPage() {
               <input
                 type="text"
                 required
+                name="alias_usuario_roal"
+                autoComplete="off"
                 placeholder="Ej. est33_pinosuarez"
-                value={nuevoUsuario.usuario}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, usuario: e.target.value })}
-                className="w-full border border-slate-300 rounded-xs px-2.5 py-1.5 font-mono focus:border-[#017E84] focus:outline-none"
+                value={form.usuario}
+                onChange={(e) => setForm({ ...form, usuario: e.target.value })}
+                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 font-mono focus:border-[#017E84] focus:outline-none"
               />
             </div>
 
@@ -175,10 +279,8 @@ export default function ConfiguracionUsuariosPage() {
                 Tipo de usuario / Permisos *
               </label>
               <select
-                value={nuevoUsuario.rol}
-                onChange={(e) =>
-                  setNuevoUsuario({ ...nuevoUsuario, rol: e.target.value as RolUsuario })
-                }
+                value={form.rol}
+                onChange={(e) => setForm({ ...form, rol: e.target.value as RolUsuario })}
                 className="w-full border border-slate-300 rounded-xs px-2.5 py-1.5 bg-white font-semibold text-slate-800 focus:border-[#017E84] focus:outline-none"
               >
                 <option value="estacion33">Estación 33 (Tarifa Est. 33 - Solo pedidos)</option>
@@ -195,10 +297,12 @@ export default function ConfiguracionUsuariosPage() {
               <input
                 type="email"
                 required
+                name="correo_usuario_roal"
+                autoComplete="off"
                 placeholder="sucursal@estacion33.com"
-                value={nuevoUsuario.email}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, email: e.target.value })}
-                className="w-full border border-slate-300 rounded-xs px-2.5 py-1.5 focus:border-[#017E84] focus:outline-none"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 focus:border-[#017E84] focus:outline-none"
               />
             </div>
 
@@ -209,45 +313,104 @@ export default function ConfiguracionUsuariosPage() {
               <input
                 type="tel"
                 required
+                autoComplete="off"
                 placeholder="6181234567"
-                value={nuevoUsuario.telefono}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, telefono: e.target.value })}
-                className="w-full border border-slate-300 rounded-xs px-2.5 py-1.5 focus:border-[#017E84] focus:outline-none"
+                value={form.telefono}
+                onChange={(e) => setForm({ ...form, telefono: e.target.value })}
+                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 focus:border-[#017E84] focus:outline-none"
               />
             </div>
 
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
-                Contraseña *
+                {editandoId ? 'Nueva contraseña (opcional)' : 'Contraseña *'}
               </label>
               <input
                 type="password"
-                required
-                minLength={6}
-                placeholder="Mínimo 6 caracteres"
-                value={nuevoUsuario.password}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, password: e.target.value })}
-                className="w-full border border-slate-300 rounded-xs px-2.5 py-1.5 focus:border-[#017E84] focus:outline-none"
+                required={!editandoId}
+                autoComplete="new-password"
+                placeholder={
+                  editandoId ? 'Dejar vacío para conservar actual' : 'Mínimo 6 caracteres'
+                }
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 focus:border-[#017E84] focus:outline-none"
               />
             </div>
 
-            <div className="md:col-span-3 flex items-center justify-between pt-2 border-t border-slate-100">
+            <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
               <span className="text-[11px] text-slate-500">
-                Permiso seleccionado: <strong>{ETIQUETAS_ROL[nuevoUsuario.rol].desc}</strong>
+                Permiso seleccionado: <strong>{infoRolActual.desc}</strong>
               </span>
-              <button
-                type="submit"
-                disabled={creando}
-                className="bg-[#714B67] hover:bg-[#5d3d54] text-white font-semibold px-4 py-2 rounded-xs disabled:opacity-60"
-              >
-                {creando ? 'Registrando usuario...' : '+ Crear usuario'}
-              </button>
+
+              <div className="flex items-center gap-2">
+                {editandoId && (
+                  <button
+                    type="button"
+                    onClick={cancelarEdicion}
+                    className="border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold px-4 py-2 rounded-xs"
+                  >
+                    Cancelar
+                  </button>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={guardando}
+                  className={`text-white font-semibold px-4 py-2 rounded-xs disabled:opacity-60 ${
+                    editandoId
+                      ? 'bg-[#017E84] hover:bg-[#01656a]'
+                      : 'bg-[#714B67] hover:bg-[#5d3d54]'
+                  }`}
+                >
+                  {guardando
+                    ? 'Guardando...'
+                    : editandoId
+                    ? 'Guardar cambios'
+                    : '+ Crear usuario'}
+                </button>
+              </div>
             </div>
           </form>
         </div>
 
-        {/* Tabla de Usuarios Existentes */}
+        {/* ALERTA DE CONFIRMACIÓN PARA ELIMINAR */}
+        {usuarioAEliminar && (
+          <div className="bg-red-50 border-2 border-red-400 rounded-xs p-4 flex flex-wrap items-center justify-between gap-3 text-xs shadow-sm">
+            <div>
+              <p className="font-bold text-red-800">
+                ¿Eliminar definitivamente al usuario &quot;{usuarioAEliminar.nombre}&quot; ({usuarioAEliminar.email})?
+              </p>
+              <p className="text-red-700 mt-0.5">
+                Esta acción revocará su acceso al sistema de inmediato y no se puede deshacer.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={eliminando}
+                onClick={() => setUsuarioAEliminar(null)}
+                className="border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold px-3 py-1.5 rounded-xs"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={eliminando}
+                onClick={confirmarEliminacion}
+                className="bg-red-600 hover:bg-red-700 text-white font-semibold px-3.5 py-1.5 rounded-xs disabled:opacity-60"
+              >
+                {eliminando ? 'Eliminando...' : 'Sí, eliminar usuario'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* TABLA DE USUARIOS (CLIC EN FILA PARA EDITAR / TRASH ICON PARA ELIMINAR) */}
         <div className="bg-white border border-slate-200 rounded-xs overflow-x-auto shadow-2xs">
+          <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11px] text-slate-500">
+            Haz clic sobre cualquier fila para cargar y editar los datos del usuario en el formulario superior.
+          </div>
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 font-semibold">
@@ -256,36 +419,56 @@ export default function ConfiguracionUsuariosPage() {
                 <th className="py-2.5 px-3">Correo</th>
                 <th className="py-2.5 px-3">Teléfono</th>
                 <th className="py-2.5 px-3">Rol asignado</th>
+                <th className="py-2.5 px-3 text-right w-16">Eliminar</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {perfiles.map((u) => {
                 const infoRol = ETIQUETAS_ROL[u.rol] || ETIQUETAS_ROL.comprador;
+                const seleccionado = editandoId === u.id;
+                const esMiCuenta = perfilActual?.id === u.id;
+
                 return (
-                  <tr key={u.id} className="hover:bg-slate-50">
-                    <td className="py-2.5 px-3 font-semibold text-slate-800">{u.nombre}</td>
+                  <tr
+                    key={u.id}
+                    onClick={() => seleccionarParaEditar(u)}
+                    title="Clic para editar este usuario"
+                    className={`cursor-pointer transition ${
+                      seleccionado ? 'bg-amber-100/70 font-medium' : 'hover:bg-teal-50/50'
+                    }`}
+                  >
+                    <td className="py-2.5 px-3 font-semibold text-slate-800">
+                      {u.nombre}
+                      {esMiCuenta && (
+                        <span className="ml-2 text-[10px] bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded-xs">
+                          Tú
+                        </span>
+                      )}
+                    </td>
                     <td className="py-2.5 px-3 font-mono text-slate-600">{u.usuario || '-'}</td>
                     <td className="py-2.5 px-3 text-slate-600">{u.email}</td>
                     <td className="py-2.5 px-3 text-slate-600">{u.telefono || '-'}</td>
                     <td className="py-2.5 px-3">
-                      <select
-                        value={u.rol}
-                        onChange={(e) => handleCambiarRol(u.id, e.target.value as RolUsuario)}
-                        className={`px-2 py-1 rounded-xs text-[11px] font-semibold focus:outline-none ${infoRol.badge}`}
+                      <span
+                        className={`px-2 py-0.5 rounded-xs text-[11px] font-semibold ${infoRol.badge}`}
                       >
-                        <option value="admin" className="bg-white text-slate-800">
-                          Administrador
-                        </option>
-                        <option value="almacenista" className="bg-white text-slate-800">
-                          Almacenista
-                        </option>
-                        <option value="estacion33" className="bg-white text-slate-800">
-                          Estación 33
-                        </option>
-                        <option value="comprador" className="bg-white text-slate-800">
-                          Comprador normal
-                        </option>
-                      </select>
+                        {infoRol.label}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      {!esMiCuenta && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setUsuarioAEliminar(u);
+                          }}
+                          title={`Eliminar a ${u.nombre}`}
+                          className="text-slate-400 hover:text-red-600 p-1 rounded transition"
+                        >
+                          🗑
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
