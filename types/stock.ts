@@ -1,22 +1,26 @@
+export type RolUsuario = 'admin' | 'almacenista' | 'estacion33' | 'comprador';
+
 export interface Perfil {
   id: string;
   email: string;
   nombre: string;
-  rol: 'admin' | 'almacenista';
+  usuario?: string;
+  telefono?: string;
+  rol: RolUsuario;
 }
 
 export interface Producto {
   id: number;
-  codigo_barras: string; // Ej. ROB-01-001
-  categoria: string;     // Ej. 01 INSUMOS, 11 CERVEZAS
+  codigo_barras: string;
+  categoria: string;
   nombre: string;
   descripcion?: string;
-  unidad_medida: string; // kg, L, pza, paq. 500s, o 'Sin asignar'
+  unidad_medida: string;
   proveedor: string;
   costo: number;
-  precio_est33: number;  // Tarifa sucursales Estación 33
-  precio_otros: number;  // Tarifa clientes externos
-  precio_venta?: number; // Compatibilidad con vistas previas
+  precio_est33: number;
+  precio_otros: number;
+  precio_venta?: number;
   stock_actual: number;
   stock_minimo: number;
 }
@@ -27,10 +31,12 @@ export interface Transferencia {
   tipo: 'ENTRADA' | 'SALIDA';
   tipo_cliente?: 'ESTACION_33' | 'EXTERNO';
   contacto: string;
+  telefono_contacto?: string;
   fecha_programada: string;
   documento_origen: string;
   estado: 'Borrador' | 'Disponible' | 'Hecho' | 'Cancelado';
   nota: string;
+  usuario_id?: string;
   usuario_email: string;
   firma_entrega_nombre?: string;
   firma_entrega_data?: string;
@@ -45,7 +51,8 @@ export interface LineaTransferencia {
   producto_id: number;
   demanda: number;
   cantidad_real: number;
-  costo_unitario: number;
+  costo_unitario?: number;
+  precio_unitario?: number;
   productos?: {
     nombre: string;
     unidad_medida: string;

@@ -22,15 +22,12 @@ function NavbarContenido() {
     let activo = true;
 
     const timeoutId = setTimeout(() => {
-      if (activo) {
-        window.location.replace('/login');
-      }
-    }, 3000);
+      if (activo) window.location.replace('/login');
+    }, 3500);
 
     const validarAcceso = async () => {
       try {
         const { data: { session }, error } = await supabase.auth.getSession();
-
         if (!activo) return;
         clearTimeout(timeoutId);
 
@@ -39,16 +36,32 @@ function NavbarContenido() {
           return;
         }
 
+        const { perfil: perfilData } = await inventarioService.obtenerSesionYPerfil();
+        if (!activo) return;
+
+        const rol = perfilData?.rol || 'comprador';
+        const esClientePortal = rol === 'estacion33' || rol === 'comprador';
+
+        if (esClientePortal && pathname !== '/pedidos') {
+          window.location.replace('/pedidos');
+          return;
+        }
+
+        if (rol === 'almacenista' && pathname.startsWith('/configuracion')) {
+          window.location.replace('/');
+          return;
+        }
+
+        setPerfil(perfilData);
         setVerificando(false);
 
-        const { perfil: perfilData } = await inventarioService.obtenerSesionYPerfil();
-        if (activo && perfilData) setPerfil(perfilData);
-
-        const prods = await inventarioService.listarProductos();
-        if (activo) {
-          setAlertasStock(
-            prods.filter((p) => Number(p.stock_actual) <= Number(p.stock_minimo)).length
-          );
+        if (!esClientePortal) {
+          const prods = await inventarioService.listarProductos();
+          if (activo) {
+            setAlertasStock(
+              prods.filter((p) => Number(p.stock_actual) <= Number(p.stock_minimo)).length
+            );
+          }
         }
       } catch {
         if (activo) {
@@ -71,18 +84,14 @@ function NavbarContenido() {
   if (verificando) {
     return (
       <div className="fixed inset-0 bg-[#f9fafb] z-50 flex flex-col items-center justify-center gap-3 text-xs text-slate-500">
-        <span>Verificando sesión...</span>
-        <a
-          href="/login"
-          className="text-[#017E84] underline font-semibold px-3 py-1.5 border border-slate-200 rounded bg-white"
-        >
-          Ir al inicio de sesión
-        </a>
+        <span>Verificando permisos...</span>
       </div>
     );
   }
 
-  const esAdmin = perfil?.rol === 'admin';
+  const rol = perfil?.rol || 'comprador';
+  const esAdmin = rol === 'admin';
+  const esClientePortal = rol === 'estacion33' || rol === 'comprador';
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
@@ -106,30 +115,50 @@ function NavbarContenido() {
   return (
     <header className="bg-white border-b border-slate-200 px-3 sm:px-4 min-h-11 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs sticky top-0 z-20">
       <div className="flex items-center gap-3 sm:gap-5 overflow-x-auto">
-        <Link href="/" className="flex items-center gap-2 font-semibold text-slate-800 shrink-0">
+        <Link
+          href={esClientePortal ? '/pedidos' : '/'}
+          className="flex items-center gap-2 font-semibold text-slate-800 shrink-0"
+        >
           <span className="w-6 h-6 rounded bg-gradient-to-br from-amber-500 via-[#714B67] to-purple-800 flex items-center justify-center text-white text-xs font-bold">
-            ⬡
+            GR
           </span>
-          <span className="text-[15px]">Inventario</span>
+          <span className="text-[15px]">
+            {esClientePortal ? 'Pedidos Grupo Robles' : 'Inventario'}
+          </span>
         </Link>
 
-        <nav className="flex items-center gap-1 text-[12px] sm:text-[13px]">
-          {navItem('/', 'Inicio')}
-          {navItem('/operaciones', 'Operaciones')}
-          {navItem('/productos', 'Productos')}
-          {navItem('/reportes', 'Reportes')}
-          {esAdmin && navItem('/configuracion', 'Configuración')}
-        </nav>
+        {esClientePortal ? (
+          <nav className="flex items-center gap-1 text-[13px]">
+            {navItem('/pedidos', 'Levantar Pedido')}
+          </nav>
+        ) : (
+          <nav className="flex items-center gap-1 text-[12px] sm:text-[13px]">
+            {navItem('/', 'Inicio')}
+            {navItem('/pedidos', 'Levantar Pedido')}
+            {navItem('/operaciones', 'Operaciones')}
+            {navItem('/productos', 'Productos')}
+            {navItem('/reportes', 'Reportes')}
+            {esAdmin && navItem('/configuracion', 'Configuración')}
+          </nav>
+        )}
       </div>
 
       <div className="flex items-center gap-2.5 shrink-0">
-        <Link href="/productos" className="relative p-1 text-slate-600 hover:bg-slate-100 rounded" title="Stock bajo">
-          <span>💬</span>
-          <span className="absolute -top-1 -right-1 bg-[#017E84] text-white text-[10px] font-bold px-1 rounded-full">
-            {alertasStock}
-          </span>
-        </Link>
-        <span className="text-slate-600 font-medium hidden sm:inline">{perfil?.nombre || perfil?.email}</span>
+        {!esClientePortal && (
+          <Link
+            href="/productos"
+            className="relative p-1 text-slate-600 hover:bg-slate-100 rounded"
+            title="Stock bajo"
+          >
+            <span>💬</span>
+            <span className="absolute -top-1 -right-1 bg-[#017E84] text-white text-[10px] font-bold px-1 rounded-full">
+              {alertasStock}
+            </span>
+          </Link>
+        )}
+        <span className="text-slate-600 font-medium hidden sm:inline">
+          {perfil?.nombre || perfil?.email}
+        </span>
         <span
           className={`w-6 h-6 rounded flex items-center justify-center font-bold text-white uppercase ${
             esAdmin ? 'bg-[#714B67]' : 'bg-[#017E84]'

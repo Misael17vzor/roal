@@ -1,5 +1,12 @@
 import { supabase } from '../lib/supabase';
-import { LineaTransferencia, MensajeChatter, Perfil, Producto, Transferencia } from '../types/stock';
+import {
+  LineaTransferencia,
+  MensajeChatter,
+  Perfil,
+  Producto,
+  RolUsuario,
+  Transferencia,
+} from '../types/stock';
 
 export const CATEGORIAS_ROBLES = [
   '01 INSUMOS',
@@ -20,7 +27,9 @@ export const CATEGORIAS_ROBLES = [
 export const inventarioService = {
   // === SESIÓN Y PERFILES ===
   async obtenerSesionYPerfil() {
-    const { data: { session } } = await supabase.auth.getSession();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
     if (!session?.user) return { user: null, perfil: null };
 
     const { data: perfil } = await supabase
@@ -33,11 +42,14 @@ export const inventarioService = {
   },
 
   async listarPerfiles(): Promise<Perfil[]> {
-    const { data } = await supabase.from('perfiles').select('*').order('created_at', { ascending: true });
+    const { data } = await supabase
+      .from('perfiles')
+      .select('*')
+      .order('created_at', { ascending: true });
     return (data as Perfil[]) || [];
   },
 
-  async actualizarRol(id: string, rol: 'admin' | 'almacenista') {
+  async actualizarRol(id: string, rol: RolUsuario) {
     return supabase.from('perfiles').update({ rol }).eq('id', id);
   },
 
@@ -75,20 +87,24 @@ export const inventarioService = {
 
     const { data, error } = await supabase
       .from('transferencias')
-      .insert([{
-        folio,
-        tipo,
-        contacto: '',
-        fecha_programada: new Date().toISOString(),
-        documento_origen: '',
-        estado: 'Borrador',
-        nota: '',
-        usuario_email: usuarioEmail,
-        firma_entrega_nombre: '',
-        firma_entrega_data: '',
-        firma_recibe_nombre: '',
-        firma_recibe_data: '',
-      }])
+      .insert([
+        {
+          folio,
+          tipo,
+          tipo_cliente: 'ESTACION_33',
+          contacto: '',
+          telefono_contacto: '',
+          fecha_programada: new Date().toISOString(),
+          documento_origen: '',
+          estado: 'Borrador',
+          nota: '',
+          usuario_email: usuarioEmail,
+          firma_entrega_nombre: '',
+          firma_entrega_data: '',
+          firma_recibe_nombre: '',
+          firma_recibe_data: '',
+        },
+      ])
       .select()
       .single();
 
@@ -97,11 +113,16 @@ export const inventarioService = {
     }
     return { data: data as Transferencia | null, error };
   },
+
   async obtenerTransferenciaPorId(id: number) {
-    const { data: transferencia } = await supabase.from('transferencias').select('*').eq('id', id).single();
+    const { data: transferencia } = await supabase
+      .from('transferencias')
+      .select('*')
+      .eq('id', id)
+      .single();
     const { data: lineas } = await supabase
       .from('transferencia_lineas')
-      .select('*, productos(nombre, unidad_medida, codigo_barras, costo)')
+      .select('*, productos(nombre, unidad_medida, codigo_barras, costo, precio_est33, precio_otros)')
       .eq('transferencia_id', id)
       .order('id', { ascending: true });
     const { data: mensajes } = await supabase
@@ -126,15 +147,32 @@ export const inventarioService = {
     productoId: number,
     demanda: number,
     cantidadReal?: number,
-    costoUnitario = 0
+    costoUnitario = 0,
+    precioUnitario = 0
   ) {
-    return supabase.from('transferencia_lineas').insert([{
-      transferencia_id: transferenciaId,
-      producto_id: productoId,
-      demanda,
-      cantidad_real: cantidadReal ?? demanda,
-      costo_unitario: costoUnitario,
-    }]);
+    return supabase.from('transferencia_lineas').insert([
+      {
+        transferencia_id: transferenciaId,
+        producto_id: productoId,
+        demanda,
+        cantidad_real: cantidadReal ?? demanda,
+        costo_unitario: costoUnitario,
+        precio_unitario: precioUnitario,
+      },
+    ]);
+  },
+
+  async actualizarLinea(
+    lineaId: number,
+    datos: {
+      producto_id?: number;
+      demanda?: number;
+      cantidad_real?: number;
+      costo_unitario?: number;
+      precio_unitario?: number;
+    }
+  ) {
+    return supabase.from('transferencia_lineas').update(datos).eq('id', lineaId);
   },
 
   async actualizarCantidadLinea(lineaId: number, cantidadReal: number) {
@@ -148,23 +186,20 @@ export const inventarioService = {
     return supabase.from('transferencia_lineas').delete().eq('id', lineaId);
   },
 
-  async agregarMensaje(transferenciaId: number, autor: string, mensaje: string, esNotaInterna: boolean) {
-    return supabase.from('transferencia_mensajes').insert([{
-      transferencia_id: transferenciaId,
-      autor,
-      mensaje,
-      es_nota_interna: esNotaInterna,
-    }]);
-  },
-
-  async actualizarLinea(
-    lineaId: number,
-    datos: { producto_id?: number; demanda?: number; cantidad_real?: number; costo_unitario?: number }
+  async agregarMensaje(
+    transferenciaId: number,
+    autor: string,
+    mensaje: string,
+    esNotaInterna: boolean
   ) {
-    return supabase
-      .from('transferencia_lineas')
-      .update(datos)
-      .eq('id', lineaId);
+    return supabase.from('transferencia_mensajes').insert([
+      {
+        transferencia_id: transferenciaId,
+        autor,
+        mensaje,
+        es_nota_interna: esNotaInterna,
+      },
+    ]);
   },
 
   // === ARITMÉTICA DE INVENTARIO DESDE CÓDIGO ===
@@ -206,7 +241,6 @@ export const inventarioService = {
 
       const payloadActualizar: Partial<Producto> = { stock_actual: nuevoStock };
 
-      // Si es recepción (ENTRADA) y se capturó un costo válido, actualiza el costo en el catálogo
       if (tipo === 'ENTRADA' && info.ultimoCosto !== undefined && info.ultimoCosto > 0) {
         payloadActualizar.costo = info.ultimoCosto;
       }

@@ -3,6 +3,7 @@
 import { useEffect, useState, use, useRef, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import { inventarioService } from '../../../services/stockService';
+import { notificarPorWhatsApp } from '../../../lib/whatsapp';
 import {
   LineaTransferencia,
   MensajeChatter,
@@ -138,8 +139,9 @@ function PadFirma({
         onTouchStart={iniciarTrazo}
         onTouchMove={moverTrazo}
         onTouchEnd={terminarTrazo}
-        className={`w-full h-28 bg-white border border-dashed border-slate-300 rounded-xs touch-none ${disabled ? 'cursor-default opacity-90' : 'cursor-crosshair'
-          }`}
+        className={`w-full h-28 bg-white border border-dashed border-slate-300 rounded-xs touch-none ${
+          disabled ? 'cursor-default opacity-90' : 'cursor-crosshair'
+        }`}
       />
 
       <input
@@ -255,8 +257,9 @@ function SelectorProductoOdoo({
                   setAbierto(false);
                   onSeleccionar(p);
                 }}
-                className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between border-b border-slate-100 last:border-b-0 ${idx === 0 ? 'bg-slate-100 font-medium' : 'hover:bg-teal-50'
-                  }`}
+                className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between border-b border-slate-100 last:border-b-0 ${
+                  idx === 0 ? 'bg-slate-100 font-medium' : 'hover:bg-teal-50'
+                }`}
               >
                 <div className="truncate pr-2">
                   <span className="font-mono text-[11px] text-slate-500 mr-1.5">
@@ -265,7 +268,7 @@ function SelectorProductoOdoo({
                   <span className="text-slate-800">{p.nombre}</span>
                 </div>
                 <span className="text-[11px] text-slate-400 shrink-0">
-                  ${Number(p.costo || 0).toFixed(2)} | {p.stock_actual} {p.unidad_medida}
+                  Stock: {p.stock_actual} {p.unidad_medida}
                 </span>
               </button>
             ))
@@ -288,12 +291,11 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
   const [transferencia, setTransferencia] = useState<Transferencia | null>(null);
   const [lineas, setLineas] = useState<LineaTransferencia[]>([]);
 
-  // Estados editables en tiempo real por cada línea
   const [demandasEditables, setDemandasEditables] = useState<Record<number, string>>({});
   const [cantidadesEditables, setCantidadesEditables] = useState<Record<number, string>>({});
   const [costosEditables, setCostosEditables] = useState<Record<number, string>>({});
+  const [preciosEditables, setPreciosEditables] = useState<Record<number, string>>({});
 
-  // Fila nueva estilo Odoo
   const [agregandoLinea, setAgregandoLinea] = useState(false);
   const [demandaNuevaLinea, setDemandaNuevaLinea] = useState('1');
 
@@ -332,6 +334,7 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
       const mapaDemandas: Record<number, string> = {};
       const mapaCantidades: Record<number, string> = {};
       const mapaCostos: Record<number, string> = {};
+      const mapaPrecios: Record<number, string> = {};
 
       datos.lineas.forEach((l) => {
         mapaDemandas[l.id] = String(l.demanda ?? 0);
@@ -344,11 +347,24 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
             ? l.costo_unitario
             : l.productos?.costo ?? 0;
         mapaCostos[l.id] = String(costoInicial);
+
+        const precioSegunTipo =
+          datos.transferencia?.tipo_cliente === 'EXTERNO'
+            ? l.productos?.precio_otros ?? 0
+            : l.productos?.precio_est33 ?? 0;
+        const precioInicial =
+          l.precio_unitario !== null &&
+          l.precio_unitario !== undefined &&
+          Number(l.precio_unitario) > 0
+            ? l.precio_unitario
+            : precioSegunTipo;
+        mapaPrecios[l.id] = String(precioInicial);
       });
 
       setDemandasEditables(mapaDemandas);
       setCantidadesEditables(mapaCantidades);
       setCostosEditables(mapaCostos);
+      setPreciosEditables(mapaPrecios);
 
       setMensajes(datos.mensajes);
 
@@ -405,17 +421,48 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
     });
   };
 
+  const handleCambiarTipoCliente = async (nuevoTipo: 'ESTACION_33' | 'EXTERNO') => {
+    if (!transferencia || transferencia.estado === 'Hecho' || transferencia.estado === 'Cancelado') {
+      return;
+    }
+
+    await inventarioService.actualizarTransferencia(transferencia.id, {
+      tipo_cliente: nuevoTipo,
+    });
+
+    const nuevosPrecios: Record<number, string> = {};
+    for (const l of lineas) {
+      const prod = productos.find((p) => p.id === l.producto_id);
+      const precioAplicar =
+        nuevoTipo === 'ESTACION_33'
+          ? Number(prod?.precio_est33 ?? l.productos?.precio_est33 ?? 0)
+          : Number(prod?.precio_otros ?? l.productos?.precio_otros ?? 0);
+
+      nuevosPrecios[l.id] = String(precioAplicar);
+      await inventarioService.actualizarLinea(l.id, { precio_unitario: precioAplicar });
+    }
+
+    setPreciosEditables(nuevosPrecios);
+    setTransferencia({ ...transferencia, tipo_cliente: nuevoTipo });
+    await cargarFicha(true);
+  };
+
   const handleSeleccionarProductoNuevo = async (prod: Producto) => {
     if (!transferencia) return;
     const demandaNum = parseFloat(demandaNuevaLinea) || 1;
     const costoActual = Number(prod.costo || 0);
+    const precioSegunTarifa =
+      transferencia.tipo_cliente === 'EXTERNO'
+        ? Number(prod.precio_otros ?? prod.precio_venta ?? 0)
+        : Number(prod.precio_est33 ?? prod.precio_venta ?? 0);
 
     const { error } = await inventarioService.agregarLinea(
       transferencia.id,
       prod.id,
       demandaNum,
       demandaNum,
-      costoActual
+      costoActual,
+      precioSegunTarifa
     );
 
     if (error) {
@@ -430,28 +477,38 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
 
   const handleCambiarProductoEnLinea = async (lineaId: number, prod: Producto) => {
     const costoProd = Number(prod.costo || 0);
+    const precioProd =
+      transferencia?.tipo_cliente === 'EXTERNO'
+        ? Number(prod.precio_otros ?? prod.precio_venta ?? 0)
+        : Number(prod.precio_est33 ?? prod.precio_venta ?? 0);
+
     setLineas((prev) =>
       prev.map((l) =>
         l.id === lineaId
           ? {
-            ...l,
-            producto_id: prod.id,
-            costo_unitario: costoProd,
-            productos: {
-              nombre: prod.nombre,
-              unidad_medida: prod.unidad_medida,
-              codigo_barras: prod.codigo_barras,
-              costo: costoProd,
-            },
-          }
+              ...l,
+              producto_id: prod.id,
+              costo_unitario: costoProd,
+              precio_unitario: precioProd,
+              productos: {
+                nombre: prod.nombre,
+                unidad_medida: prod.unidad_medida,
+                codigo_barras: prod.codigo_barras,
+                costo: costoProd,
+                precio_est33: prod.precio_est33,
+                precio_otros: prod.precio_otros,
+              },
+            }
           : l
       )
     );
     setCostosEditables((prev) => ({ ...prev, [lineaId]: String(costoProd) }));
+    setPreciosEditables((prev) => ({ ...prev, [lineaId]: String(precioProd) }));
 
     await inventarioService.actualizarLinea(lineaId, {
       producto_id: prod.id,
       costo_unitario: costoProd,
+      precio_unitario: precioProd,
     });
     await cargarFicha(true);
   };
@@ -501,6 +558,19 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
     await inventarioService.actualizarLinea(lineaId, { costo_unitario: costoFinal });
   };
 
+  const guardarPrecioLineaEnBD = async (lineaId: number) => {
+    const texto = preciosEditables[lineaId] ?? '0';
+    const num = parseFloat(texto);
+    const precioFinal = Number.isNaN(num) || num < 0 ? 0 : num;
+
+    setPreciosEditables((prev) => ({ ...prev, [lineaId]: String(precioFinal) }));
+    setLineas((prev) =>
+      prev.map((l) => (l.id === lineaId ? { ...l, precio_unitario: precioFinal } : l))
+    );
+
+    await inventarioService.actualizarLinea(lineaId, { precio_unitario: precioFinal });
+  };
+
   const handleEliminarLinea = async (lineaId: number) => {
     await inventarioService.eliminarLinea(lineaId);
     await cargarFicha(true);
@@ -523,13 +593,30 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
           const demandaFinal = parseFloat(textoDemanda) || 0;
           const textoCosto = costosEditables[linea.id] ?? String(linea.costo_unitario || 0);
           const costoFinal = parseFloat(textoCosto) || 0;
+          const textoPrecio = preciosEditables[linea.id] ?? String(linea.precio_unitario || 0);
+          const precioFinal = parseFloat(textoPrecio) || 0;
 
           await inventarioService.actualizarLinea(linea.id, {
             demanda: demandaFinal,
             cantidad_real: demandaFinal,
             costo_unitario: costoFinal,
+            precio_unitario: precioFinal,
           });
         }
+
+        notificarPorWhatsApp({
+          telefonoDestino: transferencia.telefono_contacto,
+          folio: transferencia.folio,
+          tipo: transferencia.tipo,
+          cliente: cabecera.contacto || transferencia.contacto,
+          items: lineas.map((l) => ({
+            codigo: l.productos?.codigo_barras,
+            nombre: l.productos?.nombre || 'Producto',
+            cantidad: parseFloat(demandasEditables[l.id] ?? String(l.demanda)) || 0,
+            unidad: l.productos?.unidad_medida,
+          })),
+          nota: cabecera.nota,
+        });
       }
 
       if (nuevoEstado === 'Hecho') {
@@ -566,9 +653,13 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
           const textoCosto = costosEditables[linea.id] ?? String(linea.costo_unitario || 0);
           const costoFinal = parseFloat(textoCosto) || 0;
 
+          const textoPrecio = preciosEditables[linea.id] ?? String(linea.precio_unitario || 0);
+          const precioFinal = parseFloat(textoPrecio) || 0;
+
           await inventarioService.actualizarLinea(linea.id, {
             cantidad_real: cantidadRealFinal,
             costo_unitario: costoFinal,
+            precio_unitario: precioFinal,
           });
 
           movimientosParaAplicar.push({
@@ -672,16 +763,16 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
     Boolean(cabecera.firma_recibe_data) &&
     Boolean(cabecera.firma_recibe_nombre.trim());
 
-  // Total monetario de la recepción
-  const totalRecepcion = lineas.reduce((acc, l) => {
+  const totalMonetario = lineas.reduce((acc, l) => {
     const cant = parseFloat(cantidadesEditables[l.id] ?? String(l.cantidad_real ?? l.demanda)) || 0;
-    const costo = parseFloat(costosEditables[l.id] ?? String(l.costo_unitario || 0)) || 0;
-    return acc + cant * costo;
+    const unitario = esEntrada
+      ? parseFloat(costosEditables[l.id] ?? String(l.costo_unitario || 0)) || 0
+      : parseFloat(preciosEditables[l.id] ?? String(l.precio_unitario || 0)) || 0;
+    return acc + cant * unitario;
   }, 0);
 
   return (
     <div className="min-h-screen bg-[#f9fafb] text-[#374151] flex flex-col">
-      {/* Sub-barra superior */}
       <div className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs print:hidden">
         <div className="flex items-center gap-3">
           <button
@@ -715,7 +806,6 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
         </button>
       </div>
 
-      {/* Barra de Botones de Acción y Pipeline */}
       <div className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex items-center gap-2">
           {esBorrador && (
@@ -738,10 +828,11 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                   ? 'Validar y afectar inventario'
                   : 'Debes capturar ambas firmas y nombres para poder validar'
               }
-              className={`text-xs font-semibold px-3 py-1.5 rounded-xs transition ${firmasCompletas && !validando
+              className={`text-xs font-semibold px-3 py-1.5 rounded-xs transition ${
+                firmasCompletas && !validando
                   ? 'bg-[#714B67] hover:bg-[#5d3d54] text-white cursor-pointer'
                   : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                }`}
+              }`}
             >
               {validando ? 'Validando...' : 'Validar'}
             </button>
@@ -764,10 +855,11 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
             return (
               <div
                 key={est}
-                className={`px-3 py-1 font-medium ${idx > 0 ? 'border-l border-slate-300' : ''} ${activo
+                className={`px-3 py-1 font-medium ${idx > 0 ? 'border-l border-slate-300' : ''} ${
+                  activo
                     ? 'bg-white text-[#017E84] font-bold border-b-2 border-b-[#017E84]'
                     : 'text-slate-400'
-                  }`}
+                }`}
               >
                 {est}
               </div>
@@ -776,7 +868,6 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
         </div>
       </div>
 
-      {/* Cuerpo Principal */}
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-3">
         <div className="lg:col-span-2 p-4 print:col-span-3 print:p-0">
           <div className="bg-white border border-slate-200 rounded-xs shadow-2xs p-6 print:border-0 print:shadow-none">
@@ -807,9 +898,41 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                 <div className="grid grid-cols-3 items-center">
                   <label className="font-semibold text-slate-700">Tipo de operación</label>
                   <div className="col-span-2 text-slate-600 py-1">
-                    {esEntrada ? 'ROAL: Recepciones' : 'ROAL: Órdenes de entrega'}
+                    {esEntrada ? 'Grupo Robles: Recepciones' : 'Grupo Robles: Órdenes de entrega'}
                   </div>
                 </div>
+
+                {!esEntrada && (
+                  <div className="grid grid-cols-3 items-center">
+                    <label className="font-semibold text-slate-700">Lista de precios</label>
+                    <div className="col-span-2 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={esSoloLectura}
+                        onClick={() => handleCambiarTipoCliente('ESTACION_33')}
+                        className={`px-2.5 py-1 rounded-xs font-semibold text-[11px] border ${
+                          (transferencia.tipo_cliente || 'ESTACION_33') === 'ESTACION_33'
+                            ? 'bg-amber-600 text-white border-amber-600'
+                            : 'bg-white text-slate-600 border-slate-300'
+                        }`}
+                      >
+                        Estación 33
+                      </button>
+                      <button
+                        type="button"
+                        disabled={esSoloLectura}
+                        onClick={() => handleCambiarTipoCliente('EXTERNO')}
+                        className={`px-2.5 py-1 rounded-xs font-semibold text-[11px] border ${
+                          transferencia.tipo_cliente === 'EXTERNO'
+                            ? 'bg-[#017E84] text-white border-[#017E84]'
+                            : 'bg-white text-slate-600 border-slate-300'
+                        }`}
+                      >
+                        Cliente Normal
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3">
@@ -832,7 +955,7 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                   <input
                     type="text"
                     disabled={esSoloLectura}
-                    placeholder="Factura / Remisión / OC"
+                    placeholder="Factura / Remisión / Pedido"
                     value={cabecera.documento_origen}
                     onChange={(e) =>
                       setCabecera({ ...cabecera, documento_origen: e.target.value })
@@ -844,7 +967,6 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
               </div>
             </div>
 
-            {/* Pestañas */}
             <div className="border-b border-slate-200 flex text-xs print:hidden">
               {(
                 [
@@ -857,10 +979,11 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`px-4 py-2 border-t border-x rounded-t-xs -mb-px ${tab === t.id
+                  className={`px-4 py-2 border-t border-x rounded-t-xs -mb-px ${
+                    tab === t.id
                       ? 'bg-white border-slate-200 border-b-white font-semibold text-slate-800'
                       : 'bg-slate-50 border-transparent text-slate-600'
-                    }`}
+                  }`}
                 >
                   {t.label}
                 </button>
@@ -879,9 +1002,13 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                           {esEntrada ? 'Recibido' : 'Entregado'}
                         </th>
                       )}
-                      {esEntrada && (
+                      {esEntrada ? (
                         <th className="py-2.5 px-2 text-right w-28 text-[#714B67]">
                           Costo unit. ($)
+                        </th>
+                      ) : (
+                        <th className="py-2.5 px-2 text-right w-28 text-[#017E84]">
+                          Precio unit. ($)
                         </th>
                       )}
                       <th className="py-2.5 px-2 text-right w-20">Unidad</th>
@@ -890,17 +1017,21 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {lineas.map((l) => {
-                      const etiquetaProducto = `[${l.productos?.codigo_barras || ''}] ${l.productos?.nombre || ''
-                        }`;
+                      const etiquetaProducto = `[${l.productos?.codigo_barras || ''}] ${
+                        l.productos?.nombre || ''
+                      }`;
                       const demandaInput = demandasEditables[l.id] ?? String(l.demanda ?? 0);
                       const cantRealInput =
                         cantidadesEditables[l.id] ?? String(l.cantidad_real ?? l.demanda);
                       const costoInput =
                         costosEditables[l.id] ??
                         String(l.costo_unitario || l.productos?.costo || 0);
+                      const precioInput =
+                        preciosEditables[l.id] ?? String(l.precio_unitario || 0);
 
                       const numReal = parseFloat(cantRealInput) || 0;
                       const numCosto = parseFloat(costoInput) || 0;
+                      const numPrecio = parseFloat(precioInput) || 0;
                       const hayDiferencia = numReal !== Number(l.demanda);
                       const cambioCosto =
                         l.productos?.costo !== undefined &&
@@ -955,8 +1086,9 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                             <td className="py-1.5 px-2 text-right">
                               {esSoloLectura ? (
                                 <span
-                                  className={`font-semibold ${hayDiferencia ? 'text-amber-700' : 'text-slate-800'
-                                    }`}
+                                  className={`font-semibold ${
+                                    hayDiferencia ? 'text-amber-700' : 'text-slate-800'
+                                  }`}
                                 >
                                   {numReal.toFixed(2)}
                                 </span>
@@ -974,17 +1106,17 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                                     }))
                                   }
                                   onBlur={() => guardarCantidadLineaEnBD(l.id)}
-                                  className={`w-24 border rounded-xs px-2 py-1 text-right font-semibold focus:outline-none focus:border-[#017E84] ${hayDiferencia
+                                  className={`w-24 border rounded-xs px-2 py-1 text-right font-semibold focus:outline-none focus:border-[#017E84] ${
+                                    hayDiferencia
                                       ? 'border-amber-400 bg-amber-50 text-amber-800'
                                       : 'border-slate-300 bg-white text-slate-800'
-                                    }`}
+                                  }`}
                                 />
                               )}
                             </td>
                           )}
 
-                          {/* Columna editable de Costo Unitario en Recepciones */}
-                          {esEntrada && (
+                          {esEntrada ? (
                             <td className="py-1.5 px-2 text-right">
                               {esSoloLectura ? (
                                 <span className="font-semibold text-slate-800">
@@ -1004,11 +1136,35 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                                     }))
                                   }
                                   onBlur={() => guardarCostoLineaEnBD(l.id)}
-                                  title="Al validar, este costo actualizará el catálogo de productos"
-                                  className={`w-24 border rounded-xs px-2 py-1 text-right font-semibold focus:outline-none focus:border-[#714B67] ${cambioCosto
+                                  className={`w-24 border rounded-xs px-2 py-1 text-right font-semibold focus:outline-none focus:border-[#714B67] ${
+                                    cambioCosto
                                       ? 'border-purple-400 bg-purple-50 text-[#714B67]'
                                       : 'border-slate-300 bg-white text-slate-800'
-                                    }`}
+                                  }`}
+                                />
+                              )}
+                            </td>
+                          ) : (
+                            <td className="py-1.5 px-2 text-right">
+                              {esSoloLectura ? (
+                                <span className="font-semibold text-slate-800">
+                                  ${numPrecio.toFixed(2)}
+                                </span>
+                              ) : (
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={precioInput}
+                                  onFocus={(e) => e.target.select()}
+                                  onChange={(e) =>
+                                    setPreciosEditables((prev) => ({
+                                      ...prev,
+                                      [l.id]: e.target.value,
+                                    }))
+                                  }
+                                  onBlur={() => guardarPrecioLineaEnBD(l.id)}
+                                  className="w-24 border border-slate-300 rounded-xs px-2 py-1 text-right font-semibold bg-white text-slate-800 focus:outline-none focus:border-[#017E84]"
                                 />
                               )}
                             </td>
@@ -1055,7 +1211,7 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                             className="w-20 border-b border-slate-300 px-1 py-1 text-right text-xs bg-transparent focus:outline-none focus:border-[#017E84]"
                           />
                         </td>
-                        {esEntrada && <td className="py-1.5 px-2 text-right text-slate-400">-</td>}
+                        <td className="py-1.5 px-2 text-right text-slate-400">-</td>
                         <td className="py-1.5 px-2 text-right text-slate-400">-</td>
                         <td className="py-1.5 px-2 text-right">
                           <button
@@ -1072,7 +1228,7 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
 
                     {esBorrador && !agregandoLinea && (
                       <tr className="print:hidden">
-                        <td colSpan={esEntrada ? 5 : 4} className="py-2.5 px-2">
+                        <td colSpan={5} className="py-2.5 px-2">
                           <button
                             type="button"
                             onClick={() => setAgregandoLinea(true)}
@@ -1086,13 +1242,14 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                   </tbody>
                 </table>
 
-                {/* Total de compra en Recepciones */}
-                {esEntrada && lineas.length > 0 && (
+                {lineas.length > 0 && (
                   <div className="mt-4 pt-3 border-t border-slate-200 flex justify-end text-xs">
                     <div className="bg-slate-50 border border-slate-200 rounded-xs px-4 py-2 text-right">
-                      <span className="text-slate-500 mr-3">Total estimado de recepción:</span>
+                      <span className="text-slate-500 mr-3">
+                        {esEntrada ? 'Total estimado de compra:' : 'Total estimado de entrega:'}
+                      </span>
                       <span className="text-sm font-bold text-slate-800">
-                        ${totalRecepcion.toFixed(2)}
+                        ${totalMonetario.toFixed(2)}
                       </span>
                     </div>
                   </div>
@@ -1126,7 +1283,6 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
               </div>
             )}
 
-            {/* BLOQUE DE FIRMAS */}
             {mostrarCantidadRealYFirmas && (
               <div className="mt-8 pt-5 border-t border-slate-200">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -1184,7 +1340,6 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
           </div>
         </div>
 
-        {/* CHATTER LATERAL */}
         <div className="border-t lg:border-t-0 lg:border-l border-slate-200 bg-[#f9fafb] p-4 flex flex-col print:hidden">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
             <div className="flex gap-1.5">
@@ -1214,8 +1369,9 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                 }
                 value={textoChatter}
                 onChange={(e) => setTextoChatter(e.target.value)}
-                className={`w-full border rounded-xs p-2 text-xs ${modoChatter === 'nota' ? 'bg-amber-50 border-amber-200' : 'bg-white'
-                  }`}
+                className={`w-full border rounded-xs p-2 text-xs ${
+                  modoChatter === 'nota' ? 'bg-amber-50 border-amber-200' : 'bg-white'
+                }`}
               />
               <button
                 type="submit"
@@ -1243,10 +1399,11 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                     </span>
                   </div>
                   <div
-                    className={`mt-0.5 text-slate-700 ${m.es_nota_interna
+                    className={`mt-0.5 text-slate-700 ${
+                      m.es_nota_interna
                         ? 'bg-amber-50/80 p-1.5 rounded-xs border border-amber-100'
                         : ''
-                      }`}
+                    }`}
                   >
                     {m.mensaje}
                   </div>
