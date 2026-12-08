@@ -1,8 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { RespuestaNotificacionWA } from '../../lib/whatsapp';
 import { inventarioService } from '../../services/stockService';
 import { Perfil, RolUsuario } from '../../types/stock';
+
+interface EstadoWhatsAppConfig {
+  configurado: boolean;
+  apiVersion: string;
+  phoneNumberId: string | null;
+  destinatarios: { telefono: string; fuentes: string[] }[];
+}
 
 const ETIQUETAS_ROL: Record<RolUsuario, { label: string; badge: string; desc: string }> = {
   admin: {
@@ -51,11 +59,53 @@ export default function ConfiguracionUsuariosPage() {
   const [usuarioAEliminar, setUsuarioAEliminar] = useState<Perfil | null>(null);
   const [eliminando, setEliminando] = useState(false);
 
+  // Estado y pruebas de WhatsApp Cloud API
+  const [estadoWA, setEstadoWA] = useState<EstadoWhatsAppConfig | null>(null);
+  const [probandoWA, setProbandoWA] = useState(false);
+  const [resultadoPruebaWA, setResultadoPruebaWA] = useState<RespuestaNotificacionWA | null>(null);
+
+  const cargarEstadoWA = async () => {
+    try {
+      const res = await fetch('/api/whatsapp/notificar');
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setEstadoWA({
+          configurado: Boolean(data.configurado),
+          apiVersion: data.apiVersion || 'v25.0',
+          phoneNumberId: data.phoneNumberId || null,
+          destinatarios: data.destinatarios || [],
+        });
+      }
+    } catch {
+      // Silencioso si no responde
+    }
+  };
+
+  const probarWhatsApp = async (modoPrueba: 'text' | 'template') => {
+    if (probandoWA) return;
+    setProbandoWA(true);
+    setResultadoPruebaWA(null);
+    try {
+      const res = await fetch('/api/whatsapp/notificar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ evento: 'PRUEBA', modoPrueba }),
+      });
+      const data: RespuestaNotificacionWA = await res.json();
+      setResultadoPruebaWA(data);
+    } catch {
+      setResultadoPruebaWA({ ok: false, error: 'Error de red al probar WhatsApp' });
+    } finally {
+      setProbandoWA(false);
+    }
+  };
+
   const cargar = async () => {
     setCargando(true);
     const [{ perfil }, lista] = await Promise.all([
       inventarioService.obtenerSesionYPerfil(),
       inventarioService.listarPerfiles(),
+      cargarEstadoWA(),
     ]);
     setPerfilActual(perfil);
     setPerfiles(lista);
@@ -475,6 +525,104 @@ export default function ConfiguracionUsuariosPage() {
               })}
             </tbody>
           </table>
+        </div>
+
+        {/* PANEL DE NOTIFICACIONES WHATSAPP (META CLOUD API) */}
+        <div className="bg-white border border-slate-200 rounded-xs p-5 shadow-2xs space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                Notificaciones WhatsApp (Meta Cloud API)
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Se envía automáticamente a todos los Administradores y Almacenistas registrados más los números de respaldo en <code>.env.local</code>.
+              </p>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-xs text-[11px] font-semibold ${
+                estadoWA?.configurado
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-amber-100 text-amber-800'
+              }`}
+            >
+              {estadoWA?.configurado
+                ? `Conectado (${estadoWA.apiVersion})`
+                : 'Sin credenciales Meta'}
+            </span>
+          </div>
+
+          <div>
+            <div className="font-semibold text-slate-700 mb-1.5">
+              Destinatarios activos ({estadoWA?.destinatarios.length ?? 0}):
+            </div>
+            {!estadoWA || estadoWA.destinatarios.length === 0 ? (
+              <p className="text-slate-400">
+                No hay teléfonos de administradores o almacenistas configurados aún.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {estadoWA.destinatarios.map((d) => (
+                  <div
+                    key={d.telefono}
+                    className="border border-slate-200 bg-slate-50 rounded-xs px-2.5 py-1.5"
+                  >
+                    <span className="font-mono font-bold text-slate-800">{d.telefono}</span>
+                    <span className="text-slate-500 ml-1.5">({d.fuentes.join(', ')})</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              disabled={probandoWA || !estadoWA?.configurado}
+              onClick={() => probarWhatsApp('template')}
+              className="bg-[#017E84] hover:bg-[#01656a] text-white font-semibold px-3.5 py-1.5 rounded-xs disabled:opacity-50"
+            >
+              {probandoWA ? 'Enviando...' : 'Probar plantilla (hello_world)'}
+            </button>
+            <button
+              type="button"
+              disabled={probandoWA || !estadoWA?.configurado}
+              onClick={() => probarWhatsApp('text')}
+              className="bg-[#714B67] hover:bg-[#5d3d54] text-white font-semibold px-3.5 py-1.5 rounded-xs disabled:opacity-50"
+            >
+              {probandoWA ? 'Enviando...' : 'Probar mensaje de pedido (texto)'}
+            </button>
+            <span className="text-[11px] text-slate-400">
+              Nota: en modo pruebas de Meta, cada número debe estar en tu lista de destinatarios permitidos y haber respondido en las últimas 24 h para recibir mensajes de texto libre.
+            </span>
+          </div>
+
+          {resultadoPruebaWA && (
+            <div
+              className={`p-3 rounded-xs border space-y-1.5 ${
+                resultadoPruebaWA.ok && !resultadoPruebaWA.fallidos
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+            >
+              <div className="font-semibold">
+                Enviados: {resultadoPruebaWA.enviados ?? 0} | Fallidos:{' '}
+                {resultadoPruebaWA.fallidos ?? 0}
+                {resultadoPruebaWA.error ? ` — ${resultadoPruebaWA.error}` : ''}
+              </div>
+              {resultadoPruebaWA.resultados && resultadoPruebaWA.resultados.length > 0 && (
+                <ul className="space-y-1 text-[11px]">
+                  {resultadoPruebaWA.resultados.map((r) => (
+                    <li key={r.telefono} className="font-mono">
+                      {r.ok ? '✅' : '❌'} {r.telefono}:{' '}
+                      {r.ok
+                        ? `Enviado (ID: ${r.messageId || 'ok'})`
+                        : `${r.error || 'Error'}${r.errorCode ? ` [code ${r.errorCode}]` : ''}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
