@@ -6,64 +6,25 @@ export interface ItemNotificacionWA {
   precio?: number;
 }
 
-export function generarLinkWhatsAppPedido({
-  telefonoDestino,
-  folio,
-  tipo,
-  cliente,
-  items,
-  total,
-  nota,
-}: {
-  telefonoDestino?: string;
+export async function notificarStaffPorWhatsApp(params: {
+  evento: 'NUEVO_PEDIDO' | 'PEDIDO_ENTREGADO' | 'ORDEN_EN_CURSO';
   folio: string;
   tipo: 'ENTRADA' | 'SALIDA';
   cliente: string;
   items: ItemNotificacionWA[];
   total?: number;
   nota?: string;
+  entregadoPor?: string;
+  recibidoPor?: string;
 }) {
-  const numeroLimpio = (
-    telefonoDestino ||
-    process.env.NEXT_PUBLIC_WHATSAPP_ALMACEN ||
-    ''
-  ).replace(/\D/g, '');
-
-  const encabezado =
-    tipo === 'SALIDA'
-      ? `📦 *NUEVO PEDIDO / ORDEN DE ENTREGA EN CURSO*`
-      : `📥 *NUEVA RECEPCIÓN DE MERCANCÍA EN CURSO*`;
-
-  const listaProductos = items
-    .map((it) => {
-      const precioTxt = it.precio && it.precio > 0 ? ` — $${(it.precio * it.cantidad).toFixed(2)}` : '';
-      return `• ${it.cantidad} ${it.unidad || 'pza'} | ${it.codigo ? `[${it.codigo}] ` : ''}${it.nombre}${precioTxt}`;
-    })
-    .join('\n');
-
-  const lineasMensaje = [
-    encabezado,
-    `*Folio:* ${folio}`,
-    `*Cliente / Origen:* ${cliente || 'Sin especificar'}`,
-    '',
-    '*Detalle del pedido:*',
-    listaProductos,
-    total && total > 0 ? `\n*Total estimado:* $${total.toFixed(2)}` : '',
-    nota ? `*Nota:* ${nota}` : '',
-    '',
-    '_Enviado desde Sistema de Inventario ROAL_',
-  ].filter(Boolean);
-
-  const textoCodificado = encodeURIComponent(lineasMensaje.join('\n'));
-  return numeroLimpio
-    ? `https://wa.me/${numeroLimpio}?text=${textoCodificado}`
-    : `https://wa.me/?text=${textoCodificado}`;
-}
-
-export function notificarPorWhatsApp(params: Parameters<typeof generarLinkWhatsAppPedido>[0]) {
-  const url = generarLinkWhatsAppPedido(params);
-  if (typeof window !== 'undefined') {
-    window.open(url, '_blank', 'noopener,noreferrer');
+  try {
+    await fetch('/api/whatsapp/notificar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+  } catch (err) {
+    // Nunca bloquea la operación del usuario si falla la red
+    console.error('No se pudo enviar la notificación interna de WhatsApp:', err);
   }
-  return url;
 }

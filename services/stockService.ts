@@ -248,7 +248,6 @@ export const inventarioService = {
       const { error } = await this.guardarProducto(payloadActualizar, prod.id);
       if (error) return { error };
     }
-
     return { error: null };
   },
 

@@ -3,7 +3,7 @@
 import { useEffect, useState, use, useRef, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import { inventarioService } from '../../../services/stockService';
-import { notificarPorWhatsApp } from '../../../lib/whatsapp';
+import { notificarStaffPorWhatsApp } from '../../../lib/whatsapp';
 import {
   LineaTransferencia,
   MensajeChatter,
@@ -604,8 +604,8 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
           });
         }
 
-        notificarPorWhatsApp({
-          telefonoDestino: transferencia.telefono_contacto,
+        await notificarStaffPorWhatsApp({
+          evento: 'ORDEN_EN_CURSO',
           folio: transferencia.folio,
           tipo: transferencia.tipo,
           cliente: cabecera.contacto || transferencia.contacto,
@@ -677,6 +677,26 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
         if (errorStock) {
           alert(errorStock.message);
           return;
+        }
+
+        if (transferencia.tipo === 'SALIDA') {
+          await notificarStaffPorWhatsApp({
+            evento: 'PEDIDO_ENTREGADO',
+            folio: transferencia.folio,
+            tipo: 'SALIDA',
+            cliente: cabecera.contacto || transferencia.contacto,
+            items: lineas.map((l) => ({
+              codigo: l.productos?.codigo_barras,
+              nombre: l.productos?.nombre || 'Producto',
+              cantidad: parseFloat(cantidadesEditables[l.id] ?? String(l.demanda)) || 0,
+              unidad: l.productos?.unidad_medida,
+              precio: parseFloat(preciosEditables[l.id] ?? String(l.precio_unitario || 0)) || 0,
+            })),
+            total: totalMonetario,
+            entregadoPor: cabecera.firma_entrega_nombre,
+            recibidoPor: cabecera.firma_recibe_nombre,
+            nota: cabecera.nota,
+          });
         }
       }
 
@@ -898,7 +918,7 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                 <div className="grid grid-cols-3 items-center">
                   <label className="font-semibold text-slate-700">Tipo de operación</label>
                   <div className="col-span-2 text-slate-600 py-1">
-                    {esEntrada ? 'Grupo Robles: Recepciones' : 'Grupo Robles: Órdenes de entrega'}
+                    {esEntrada ? 'ROAL: Recepciones' : 'ROAL: Órdenes de entrega'}
                   </div>
                 </div>
 

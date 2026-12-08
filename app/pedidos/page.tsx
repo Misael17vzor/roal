@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react';
 import { CATEGORIAS_ROBLES, inventarioService } from '../../services/stockService';
 import { supabase } from '../../lib/supabase';
-import { notificarPorWhatsApp } from '../../lib/whatsapp';
-import { Perfil, Producto, Transferencia } from '../../types/stock';
+import { notificarStaffPorWhatsApp } from '../../lib/whatsapp';
+import { LineaTransferencia, Perfil, Producto, Transferencia } from '../../types/stock';
 
 interface ItemCarrito {
   producto: Producto;
@@ -30,6 +30,11 @@ export default function PortalPedidosPage() {
   const [inputsTexto, setInputsTexto] = useState<Record<number, string>>({});
   const [fechaEntrega, setFechaEntrega] = useState('');
   const [notaPedido, setNotaPedido] = useState('');
+
+  // Estado para el modal de detalle de un pedido anterior
+  const [pedidoSeleccionado, setPedidoSeleccionado] = useState<Transferencia | null>(null);
+  const [lineasPedidoSeleccionado, setLineasPedidoSeleccionado] = useState<LineaTransferencia[]>([]);
+  const [cargandoDetalle, setCargandoDetalle] = useState(false);
 
   const esAdmin = perfil?.rol === 'admin';
   const esStaff = perfil?.rol === 'admin' || perfil?.rol === 'almacenista';
@@ -66,7 +71,7 @@ export default function PortalPedidosPage() {
         .select('*')
         .eq('tipo', 'SALIDA')
         .order('id', { ascending: false })
-        .limit(20);
+        .limit(30);
 
       if (p.rol === 'estacion33' || p.rol === 'comprador') {
         query = query.eq('usuario_id', p.id);
@@ -85,7 +90,51 @@ export default function PortalPedidosPage() {
     cargarTodo();
   }, []);
 
-  // Establece la cantidad exacta de un producto en el carrito (0 lo elimina)
+  const abrirDetallePedido = async (pedido: Transferencia) => {
+    setPedidoSeleccionado(pedido);
+    setLineasPedidoSeleccionado([]);
+    setCargandoDetalle(true);
+
+    try {
+      const { data } = await supabase
+        .from('transferencia_lineas')
+        .select('*, productos(nombre, unidad_medida, codigo_barras, precio_est33, precio_otros)')
+        .eq('transferencia_id', pedido.id)
+        .order('id', { ascending: true });
+
+      setLineasPedidoSeleccionado((data as LineaTransferencia[]) || []);
+    } finally {
+      setCargandoDetalle(false);
+    }
+  };
+
+  const repetirPedidoEnCarrito = () => {
+    if (!pedidoSeleccionado || lineasPedidoSeleccionado.length === 0) return;
+
+    const nuevoCarrito: ItemCarrito[] = [];
+    const nuevosInputs: Record<number, string> = {};
+
+    for (const linea of lineasPedidoSeleccionado) {
+      const prod = productos.find((p) => p.id === linea.producto_id);
+      if (!prod) continue;
+      const cant = Number(linea.demanda || 0);
+      if (cant > 0) {
+        nuevoCarrito.push({ producto: prod, cantidad: cant });
+        nuevosInputs[prod.id] = String(cant);
+      }
+    }
+
+    if (esStaff && pedidoSeleccionado.tipo_cliente) {
+      setTarifaSeleccionada(pedidoSeleccionado.tipo_cliente);
+      setNombreClienteManual(pedidoSeleccionado.contacto || '');
+      setTelefonoClienteManual(pedidoSeleccionado.telefono_contacto || '');
+    }
+
+    setCarrito(nuevoCarrito);
+    setInputsTexto(nuevosInputs);
+    setPedidoSeleccionado(null);
+  };
+
   const fijarCantidadProducto = (prod: Producto, nuevaCant: number) => {
     const limpia = Number.isNaN(nuevaCant) || nuevaCant < 0 ? 0 : Number(nuevaCant.toFixed(4));
 
@@ -202,12 +251,13 @@ export default function PortalPedidosPage() {
         orden.id,
         perfil.nombre,
         `Pedido levantado (${
-          tipoClienteFinal === 'ESTACION_33' ? 'Tarifa Estación 33' : 'Tarifa Cliente Normal'
+          tipoClienteFinal === 'ESTACION_33' ? 'Tarifa Estación 33' : 'Tarifa Cliente'
         }) por $${totalPedido.toFixed(2)}`,
         false
       );
 
-      notificarPorWhatsApp({
+      await notificarStaffPorWhatsApp({
+        evento: 'NUEVO_PEDIDO',
         folio: orden.folio,
         tipo: 'SALIDA',
         cliente: `${clienteFinal}${telefonoFinal ? ` (${telefonoFinal})` : ''}`,
@@ -251,11 +301,25 @@ export default function PortalPedidosPage() {
     return <div className="p-6 text-xs text-slate-500">Cargando catálogo de pedidos...</div>;
   }
 
+  const totalDetalleModal = lineasPedidoSeleccionado.reduce((acc, l) => {
+    const cant =
+      pedidoSeleccionado?.estado === 'Hecho'
+        ? Number(l.cantidad_real ?? l.demanda ?? 0)
+        : Number(l.demanda ?? 0);
+    const precio =
+      Number(l.precio_unitario || 0) > 0
+        ? Number(l.precio_unitario)
+        : pedidoSeleccionado?.tipo_cliente === 'EXTERNO'
+        ? Number(l.productos?.precio_otros || 0)
+        : Number(l.productos?.precio_est33 || 0);
+    return acc + cant * precio;
+  }, 0);
+
   return (
     <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
       <div className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div>
-          <h1 className="text-sm font-bold text-slate-800">Levantar Pedido — Grupo Robles</h1>
+          <h1 className="text-sm font-bold text-slate-800">Levantar Pedido — ROAL</h1>
           <p className="text-[11px] text-slate-500">
             Usuario activo: <strong>{perfil?.nombre}</strong> ({perfil?.rol})
           </p>
@@ -293,7 +357,7 @@ export default function PortalPedidosPage() {
           <span className="px-2.5 py-1 rounded-xs bg-teal-50 border border-teal-200 font-semibold text-[#017E84]">
             {perfil?.rol === 'estacion33'
               ? 'Tarifa Preferencial Estación 33'
-              : 'Tarifa Cliente Normal'}
+              : 'Tarifa Cliente'}
           </span>
         )}
       </div>
@@ -439,7 +503,7 @@ export default function PortalPedidosPage() {
           </div>
         </div>
 
-        {/* COLUMNA DERECHA (1/3): Resumen del Pedido Actual */}
+        {/* COLUMNA DERECHA (1/3): Resumen del Pedido Actual + Historial */}
         <div className="space-y-4">
           <div className="bg-white border border-slate-200 rounded-xs p-4 shadow-2xs space-y-3">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
@@ -585,56 +649,230 @@ export default function PortalPedidosPage() {
                 onClick={handleConfirmarPedido}
                 className="w-full bg-[#714B67] hover:bg-[#5d3d54] text-white font-semibold py-2 rounded-xs disabled:bg-slate-200 disabled:text-slate-400"
               >
-                {enviando ? 'Enviando pedido...' : 'Confirmar Pedido y Notificar por WhatsApp'}
+                {enviando ? 'Enviando pedido...' : 'Confirmar Pedido'}
               </button>
             </div>
           </div>
 
-          {/* Historial de pedidos recientes */}
+          {/* HISTORIAL DE PEDIDOS RECIENTES */}
           <div className="bg-white border border-slate-200 rounded-xs p-4 shadow-2xs space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700 border-b border-slate-200 pb-2">
-              {esStaff ? 'Últimos Pedidos Levantados' : 'Mis Pedidos Recientes'} ({misPedidos.length})
-            </h3>
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                {esStaff ? 'Últimos Pedidos Levantados' : 'Mis Pedidos Recientes'} ({misPedidos.length})
+              </h3>
+              {misPedidos.length > 0 && (
+                <span className="text-[10px] text-slate-400">Clic para ver detalle</span>
+              )}
+            </div>
+
             {misPedidos.length === 0 ? (
               <p className="text-xs text-slate-400">Aún no hay pedidos registrados.</p>
             ) : (
-              <div className="space-y-2 max-h-56 overflow-y-auto">
+              <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
                 {misPedidos.map((ped) => (
-                  <div
+                  <button
                     key={ped.id}
-                    className="flex items-center justify-between text-xs border-b border-slate-100 pb-1.5"
+                    type="button"
+                    onClick={() => abrirDetallePedido(ped)}
+                    className="w-full text-left flex items-center justify-between text-xs border border-slate-100 hover:border-[#017E84] hover:bg-teal-50/40 rounded-xs px-2.5 py-2 transition group"
                   >
                     <div>
-                      <div className="font-semibold text-slate-800">
-                        {ped.folio} — {ped.contacto}
+                      <div className="font-semibold text-slate-800 group-hover:text-[#017E84] flex items-center gap-1.5">
+                        <span>{ped.folio}</span>
+                        <span className="text-slate-400 font-normal">—</span>
+                        <span className="truncate max-w-[140px]">{ped.contacto}</span>
                       </div>
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-slate-400 mt-0.5">
                         {new Date(ped.fecha_programada).toLocaleDateString('es-MX')} •{' '}
                         {ped.tipo_cliente === 'ESTACION_33' ? 'Estación 33' : 'Cliente Normal'}
                       </div>
                     </div>
-                    <span
-                      className={`px-2 py-0.5 rounded-xs text-[11px] font-semibold ${
-                        ped.estado === 'Hecho'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : ped.estado === 'Cancelado'
-                          ? 'bg-red-100 text-red-700'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {ped.estado === 'Hecho'
-                        ? 'Entregado'
-                        : ped.estado === 'Disponible'
-                        ? 'En preparación'
-                        : ped.estado}
-                    </span>
-                  </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-xs text-[11px] font-semibold ${
+                          ped.estado === 'Hecho'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : ped.estado === 'Cancelado'
+                            ? 'bg-red-100 text-red-700'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {ped.estado === 'Hecho'
+                          ? 'Entregado'
+                          : ped.estado === 'Disponible'
+                          ? 'En preparación'
+                          : ped.estado}
+                      </span>
+                      <span className="text-slate-400 group-hover:text-[#017E84] text-xs">›</span>
+                    </div>
+                  </button>
                 ))}
               </div>
             )}
           </div>
         </div>
       </div>
+
+      {/* MODAL DE DETALLE DEL PEDIDO ANTERIOR */}
+      {pedidoSeleccionado && (
+        <div
+          onClick={() => setPedidoSeleccionado(null)}
+          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-slate-200 rounded-xs shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden text-xs"
+          >
+            {/* Cabecera Modal */}
+            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <h3 className="text-base font-bold text-slate-800">
+                    {pedidoSeleccionado.folio}
+                  </h3>
+                  <span
+                    className={`px-2 py-0.5 rounded-xs text-[11px] font-semibold ${
+                      pedidoSeleccionado.estado === 'Hecho'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : pedidoSeleccionado.estado === 'Cancelado'
+                        ? 'bg-red-100 text-red-700'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {pedidoSeleccionado.estado === 'Hecho'
+                      ? 'Entregado'
+                      : pedidoSeleccionado.estado === 'Disponible'
+                      ? 'En preparación'
+                      : pedidoSeleccionado.estado}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Cliente: <strong>{pedidoSeleccionado.contacto}</strong> • Fecha entrega:{' '}
+                  {new Date(pedidoSeleccionado.fecha_programada).toLocaleString('es-MX', {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPedidoSeleccionado(null)}
+                className="text-slate-400 hover:text-slate-700 text-base font-bold px-2 py-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Cuerpo Modal */}
+            <div className="p-5 overflow-y-auto space-y-4 flex-1">
+              {cargandoDetalle ? (
+                <p className="text-center text-slate-400 py-8">Cargando productos del pedido...</p>
+              ) : lineasPedidoSeleccionado.length === 0 ? (
+                <p className="text-center text-slate-400 py-8">
+                  Este pedido no tiene líneas de productos registradas.
+                </p>
+              ) : (
+                <div className="border border-slate-200 rounded-xs overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
+                      <tr>
+                        <th className="py-2 px-3">Código</th>
+                        <th className="py-2 px-3">Producto</th>
+                        <th className="py-2 px-3 text-right">Pedido</th>
+                        {pedidoSeleccionado.estado === 'Hecho' && (
+                          <th className="py-2 px-3 text-right text-[#017E84]">Entregado</th>
+                        )}
+                        <th className="py-2 px-3 text-right">Precio unit.</th>
+                        <th className="py-2 px-3 text-right">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {lineasPedidoSeleccionado.map((l) => {
+                        const cantPedida = Number(l.demanda || 0);
+                        const cantEntregada = Number(l.cantidad_real ?? l.demanda ?? 0);
+                        const cantCalculo =
+                          pedidoSeleccionado.estado === 'Hecho' ? cantEntregada : cantPedida;
+
+                        const precioUnit =
+                          Number(l.precio_unitario || 0) > 0
+                            ? Number(l.precio_unitario)
+                            : pedidoSeleccionado.tipo_cliente === 'EXTERNO'
+                            ? Number(l.productos?.precio_otros || 0)
+                            : Number(l.productos?.precio_est33 || 0);
+
+                        return (
+                          <tr key={l.id}>
+                            <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
+                              {l.productos?.codigo_barras || '-'}
+                            </td>
+                            <td className="py-2 px-3 font-medium text-slate-800">
+                              {l.productos?.nombre || 'Producto'}
+                            </td>
+                            <td className="py-2 px-3 text-right text-slate-600">
+                              {cantPedida} {l.productos?.unidad_medida}
+                            </td>
+                            {pedidoSeleccionado.estado === 'Hecho' && (
+                              <td className="py-2 px-3 text-right font-semibold text-[#017E84]">
+                                {cantEntregada} {l.productos?.unidad_medida}
+                              </td>
+                            )}
+                            <td className="py-2 px-3 text-right text-slate-600">
+                              ${precioUnit.toFixed(2)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-bold text-slate-800">
+                              ${(cantCalculo * precioUnit).toFixed(2)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {pedidoSeleccionado.nota && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xs p-3 text-amber-900">
+                  <strong>Notas del pedido:</strong> {pedidoSeleccionado.nota}
+                </div>
+              )}
+
+              <div className="flex justify-end pt-2 border-t border-slate-200">
+                <div className="text-right">
+                  <span className="text-slate-500 mr-3">Total del pedido:</span>
+                  <span className="text-base font-bold text-[#017E84]">
+                    ${totalDetalleModal.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Pie Modal */}
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {lineasPedidoSeleccionado.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={repetirPedidoEnCarrito}
+                    className="bg-[#017E84] hover:bg-[#01656a] text-white font-semibold px-3 py-1.5 rounded-xs"
+                  >
+                    ↻ Volver a pedir estos productos
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPedidoSeleccionado(null)}
+                className="border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium px-4 py-1.5 rounded-xs"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
