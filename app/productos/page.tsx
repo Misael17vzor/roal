@@ -611,7 +611,7 @@ export default function ProductosPage() {
                   <th className="py-2.5 px-3 text-right">Precio Est. 33</th>
                   <th className="py-2.5 px-3 text-right">Precio otros</th>
                   <th className="py-2.5 px-3 text-right">A la mano</th>
-                  <th className="py-2.5 px-3 text-right">Mínimo</th>
+                  <th className="py-2.5 px-3 text-right">Stock Mínimo</th>
                   <th className="py-2.5 px-3">Unidad</th>
                 </tr>
               </thead>
