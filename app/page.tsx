@@ -327,9 +327,16 @@ function ResumenInventarioContenido() {
         const { user, perfil: p } = await inventarioService.obtenerSesionYPerfil();
         if (cancelado) return;
 
+        if (!user || !p) {
+          invalidarCache('perfil_actual', 'operaciones*', 'productos', 'pedidos_recientes*');
+          setPerfil(null);
+          router.replace('/login');
+          return;
+        }
+
         setPerfil(p);
-        setUserEmail(p?.email || user?.email || '');
-        if (p) guardarCache('perfil_actual', p);
+        setUserEmail(p.email || user.email || '');
+        guardarCache('perfil_actual', p);
 
         if (p?.rol === 'admin' || p?.rol === 'almacenista') {
           const [listaTransf, listaProds] = await Promise.all([
@@ -366,7 +373,7 @@ function ResumenInventarioContenido() {
       cancelado = true;
       clearTimeout(initTimer);
     };
-  }, []);
+  }, [router]);
 
   const esStaff = perfil?.rol === 'admin' || perfil?.rol === 'almacenista';
 
@@ -420,8 +427,8 @@ function ResumenInventarioContenido() {
     }
   };
 
-  // Estado mientras se verifica el rol por primera vez (sin exponer datos internos)
-  if (cargando && !perfil) {
+  // Estado mientras se verifica el rol o si no hay perfil autenticado (sin exponer datos internos)
+  if ((cargando && !perfil) || !perfil) {
     return (
       <div className="min-h-screen bg-[#F2F2F2] text-[#0D0D0D]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">

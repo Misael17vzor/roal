@@ -1,7 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+import {
+  esRutaRedireccionSegura,
+  obtenerRutaInicioPorRol,
+  puedeAccederRuta,
+} from '@/components/AuthGuard';
 import { supabase } from '@/lib/supabase';
+import { RolUsuario } from '@/types/stock';
 
 export default function LoginPage() {
   const [modoRegistro, setModoRegistro] = useState(false);
@@ -57,8 +63,15 @@ export default function LoginPage() {
           .select('rol')
           .eq('id', userId)
           .single();
-        if (perfilData?.rol === 'estacion33' || perfilData?.rol === 'comprador') {
-          destino = '/pedidos';
+        const rol = (perfilData?.rol as RolUsuario | undefined) ?? null;
+        const params = new URLSearchParams(window.location.search);
+        const redirectParam = params.get('redirect');
+        const rutaSoloPath = redirectParam ? redirectParam.split('?')[0] : '';
+
+        if (rol && esRutaRedireccionSegura(redirectParam) && puedeAccederRuta(rutaSoloPath, rol)) {
+          destino = redirectParam;
+        } else {
+          destino = obtenerRutaInicioPorRol(rol);
         }
       }
 
