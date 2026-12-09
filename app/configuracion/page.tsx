@@ -82,15 +82,8 @@ function ConfiguracionUsuariosContenido() {
 
   const cargarEstadoWA = async () => {
     try {
-      const res = await fetch('/api/whatsapp/notificar');
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        const estado: EstadoWhatsAppConfig = {
-          configurado: Boolean(data.configurado),
-          apiVersion: data.apiVersion || 'v25.0',
-          phoneNumberId: data.phoneNumberId || null,
-          destinatarios: data.destinatarios || [],
-        };
+      const estado = await inventarioService.obtenerEstadoWhatsApp();
+      if (estado) {
         setEstadoWA(estado);
         guardarCache('whatsapp_estado', estado);
       }
@@ -105,12 +98,7 @@ function ConfiguracionUsuariosContenido() {
     setResultadoPruebaWA(null);
     iniciarCargaGlobal();
     try {
-      const res = await fetch('/api/whatsapp/notificar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ evento: 'PRUEBA', modoPrueba }),
-      });
-      const data: RespuestaNotificacionWA = await res.json();
+      const data = await inventarioService.enviarPruebaWhatsApp(modoPrueba);
       setResultadoPruebaWA(data);
     } catch {
       setResultadoPruebaWA({ ok: false, error: 'Error de red al probar WhatsApp' });
@@ -183,17 +171,17 @@ function ConfiguracionUsuariosContenido() {
 
     try {
       const esEdicion = Boolean(editandoId);
-      const res = await fetch('/api/admin/usuarios', {
-        method: esEdicion ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(esEdicion ? { id: editandoId, ...form } : form),
+      const { ok, error: errGuardar } = await inventarioService.guardarUsuarioAdmin({
+        ...(esEdicion ? { id: editandoId } : {}),
+        ...form,
       });
-      const data = await res.json();
 
-      if (!res.ok) {
+      if (!ok || errGuardar) {
         setMensaje({
           tipo: 'err',
-          texto: data.error || (esEdicion ? 'Error al actualizar usuario.' : 'Error al registrar usuario.'),
+          texto:
+            errGuardar?.message ||
+            (esEdicion ? 'Error al actualizar usuario.' : 'Error al registrar usuario.'),
         });
         return;
       }
@@ -225,13 +213,15 @@ function ConfiguracionUsuariosContenido() {
     iniciarCargaGlobal();
 
     try {
-      const res = await fetch(`/api/admin/usuarios?id=${encodeURIComponent(usuarioAEliminar.id)}`, {
-        method: 'DELETE',
-      });
-      const data = await res.json();
+      const { ok, error: errEliminar } = await inventarioService.eliminarUsuarioAdmin(
+        usuarioAEliminar.id
+      );
 
-      if (!res.ok) {
-        setMensaje({ tipo: 'err', texto: data.error || 'No se pudo eliminar el usuario.' });
+      if (!ok || errEliminar) {
+        setMensaje({
+          tipo: 'err',
+          texto: errEliminar?.message || 'No se pudo eliminar el usuario.',
+        });
         return;
       }
 
@@ -577,7 +567,7 @@ function ConfiguracionUsuariosContenido() {
                 Notificaciones WhatsApp (Meta Cloud API)
               </h2>
               <p className="text-[11px] text-neutral-500 mt-0.5">
-                Se envía automáticamente a todos los Administradores y Almacenistas registrados más los números de respaldo en <code>.env.local</code>.
+                Se envía automáticamente a todos los Administradores y Almacenistas registrados más los números de respaldo en <code>.env.php</code>.
               </p>
             </div>
             <span

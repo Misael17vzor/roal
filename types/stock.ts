@@ -28,7 +28,7 @@ export interface Producto {
 export interface Transferencia {
   id: number;
   folio: string;
-  tipo: 'ENTRADA' | 'SALIDA';
+  tipo: 'ENTRADA' | 'SALIDA' | 'AJUSTE';
   tipo_cliente?: 'ESTACION_33' | 'EXTERNO';
   contacto: string;
   telefono_contacto?: string;

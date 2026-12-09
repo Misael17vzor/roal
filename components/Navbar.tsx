@@ -3,7 +3,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { supabase } from '../lib/supabase';
 import {
   guardarCache,
   invalidarCache,
@@ -81,7 +80,7 @@ function NavbarContenido() {
       'productos',
       'ajustes'
     );
-    await supabase.auth.signOut();
+    await inventarioService.cerrarSesion();
     router.push('/login');
   };
 

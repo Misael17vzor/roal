@@ -92,7 +92,7 @@ function ListaOperacionesVista({
 
       invalidarCache('operaciones*', 'pedidos_recientes', 'movimientos_reporte');
       if (data) {
-        router.push(`/operaciones/${data.id}`);
+        router.push(`/operaciones/detalle?id=${data.id}`);
       }
     } finally {
       finalizarCargaGlobal();
@@ -240,18 +240,18 @@ function ListaOperacionesVista({
                   <tr
                     key={t.id}
                     tabIndex={0}
-                    onClick={() => router.push(`/operaciones/${t.id}`)}
+                    onClick={() => router.push(`/operaciones/detalle?id=${t.id}`)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        router.push(`/operaciones/${t.id}`);
+                        router.push(`/operaciones/detalle?id=${t.id}`);
                       }
                     }}
                     className="hover:bg-[#F2CA50]/10 cursor-pointer transition-colors"
                   >
                     <td className="py-3.5 px-4 font-bold text-[#0D0D0D]">{t.folio}</td>
                     <td className="py-3.5 px-4 text-neutral-600">
-                      {t.tipo === 'ENTRADA' ? 'Recepción' : 'Entrega'}
+                      {t.tipo === 'ENTRADA' ? 'Recepción' : t.tipo === 'AJUSTE' ? 'Ajuste' : 'Entrega'}
                     </td>
                     <td className="py-3.5 px-4 text-neutral-700">{t.contacto || '—'}</td>
                     <td className="py-3.5 px-4 tabular-nums text-neutral-500">

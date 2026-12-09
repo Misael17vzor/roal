@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState, use, useRef, Suspense } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState, useRef, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   finalizarCargaGlobal,
   guardarCache,
@@ -343,9 +343,9 @@ function SelectorProductoOdoo({
   );
 }
 
-function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
-  const transferenciaId = Number(id);
+function FichaTransferenciaContenido() {
+  const searchParams = useSearchParams();
+  const transferenciaId = Number(searchParams.get('id') || 0);
   const router = useRouter();
   const claveCache = `operacion_${transferenciaId}`;
   const cacheInicial =
@@ -742,12 +742,6 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
           return;
         }
 
-        const movimientosParaAplicar: {
-          producto_id: number;
-          cantidad: number;
-          costo_unitario?: number;
-        }[] = [];
-
         for (const linea of lineas) {
           const texto = cantidadesEditables[linea.id] ?? String(linea.demanda);
           const val = parseFloat(texto);
@@ -764,54 +758,46 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
             costo_unitario: costoFinal,
             precio_unitario: precioFinal,
           });
-
-          movimientosParaAplicar.push({
-            producto_id: linea.producto_id,
-            cantidad: cantidadRealFinal,
-            costo_unitario: transferencia.tipo === 'ENTRADA' ? costoFinal : undefined,
-          });
-        }
-
-        const { error: errorStock } = await inventarioService.aplicarMovimientoStock(
-          transferencia.tipo,
-          movimientosParaAplicar
-        );
-
-        if (errorStock) {
-          alert(errorStock.message);
-          return;
-        }
-
-        if (transferencia.tipo === 'SALIDA') {
-          await notificarStaffPorWhatsApp({
-            evento: 'PEDIDO_ENTREGADO',
-            folio: transferencia.folio,
-            tipo: 'SALIDA',
-            cliente: cabecera.contacto || transferencia.contacto,
-            items: lineas.map((l) => ({
-              codigo: l.productos?.codigo_barras,
-              nombre: l.productos?.nombre || 'Producto',
-              cantidad: parseFloat(cantidadesEditables[l.id] ?? String(l.demanda)) || 0,
-              unidad: l.productos?.unidad_medida,
-              precio: parseFloat(preciosEditables[l.id] ?? String(l.precio_unitario || 0)) || 0,
-            })),
-            total: totalMonetario,
-            entregadoPor: cabecera.firma_entrega_nombre,
-            recibidoPor: cabecera.firma_recibe_nombre,
-            nota: cabecera.nota,
-          });
         }
       }
 
-      await guardarCabecera();
-
       const { error } = await inventarioService.actualizarTransferencia(transferencia.id, {
+        contacto: cabecera.contacto,
+        fecha_programada: cabecera.fecha_programada
+          ? new Date(cabecera.fecha_programada).toISOString()
+          : new Date().toISOString(),
+        documento_origen: cabecera.documento_origen,
+        nota: cabecera.nota,
+        firma_entrega_nombre: cabecera.firma_entrega_nombre,
+        firma_entrega_data: cabecera.firma_entrega_data,
+        firma_recibe_nombre: cabecera.firma_recibe_nombre,
+        firma_recibe_data: cabecera.firma_recibe_data,
         estado: nuevoEstado,
       });
 
       if (error) {
-        alert('Error al cambiar estado: ' + error.message);
+        alert(error.message);
         return;
+      }
+
+      if (nuevoEstado === 'Hecho' && transferencia.tipo === 'SALIDA') {
+        await notificarStaffPorWhatsApp({
+          evento: 'PEDIDO_ENTREGADO',
+          folio: transferencia.folio,
+          tipo: 'SALIDA',
+          cliente: cabecera.contacto || transferencia.contacto,
+          items: lineas.map((l) => ({
+            codigo: l.productos?.codigo_barras,
+            nombre: l.productos?.nombre || 'Producto',
+            cantidad: parseFloat(cantidadesEditables[l.id] ?? String(l.demanda)) || 0,
+            unidad: l.productos?.unidad_medida,
+            precio: parseFloat(preciosEditables[l.id] ?? String(l.precio_unitario || 0)) || 0,
+          })),
+          total: totalMonetario,
+          entregadoPor: cabecera.firma_entrega_nombre,
+          recibidoPor: cabecera.firma_recibe_nombre,
+          nota: cabecera.nota,
+        });
       }
 
       await inventarioService.agregarMensaje(
@@ -868,12 +854,12 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
       if (!email) return;
 
       const { data } = await inventarioService.crearTransferencia(
-        transferencia.tipo,
+        transferencia.tipo === 'SALIDA' ? 'SALIDA' : 'ENTRADA',
         email,
         perfilActual?.nombre || email
       );
       invalidarCache('operaciones*', 'pedidos_recientes', 'movimientos_reporte');
-      if (data) router.push(`/operaciones/${data.id}`);
+      if (data) router.push(`/operaciones/detalle?id=${data.id}`);
     } finally {
       finalizarCargaGlobal();
     }
@@ -1603,7 +1589,7 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
   );
 }
 
-export default function FichaTransferenciaPage({ params }: { params: Promise<{ id: string }> }) {
+export default function FichaTransferenciaPage() {
   return (
     <Suspense
       fallback={
@@ -1623,7 +1609,7 @@ export default function FichaTransferenciaPage({ params }: { params: Promise<{ i
         </div>
       }
     >
-      <FichaTransferenciaContenido params={params} />
+      <FichaTransferenciaContenido />
     </Suspense>
   );
 }

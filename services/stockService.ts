@@ -1,6 +1,8 @@
-import { supabase } from '../lib/supabase';
+import { apiFetch, guardarToken, limpiarToken, obtenerToken } from '../lib/apiClient';
+import type { RespuestaNotificacionWA } from '../lib/whatsapp';
 import {
   AjusteInventario,
+  HistorialPrecio,
   InputLineaAjuste,
   LineaTransferencia,
   MensajeChatter,
@@ -41,143 +43,300 @@ export const UNIDADES_MEDIDA_ROBLES = [
   'Rollo',
 ] as const;
 
+export interface UsuarioSesionSimple {
+  id: string;
+  email: string;
+}
+
+export interface MovimientoReporteRaw {
+  id: number;
+  transferencia_id: number;
+  producto_id: number;
+  demanda: number;
+  cantidad_real: number;
+  costo_unitario: number;
+  precio_unitario: number;
+  productos?: {
+    nombre: string;
+    codigo_barras: string;
+    categoria?: string;
+    unidad_medida: string;
+    costo?: number;
+    precio_est33?: number;
+    precio_otros?: number;
+  };
+  transferencias: {
+    id: number;
+    folio: string;
+    tipo: 'ENTRADA' | 'SALIDA' | 'AJUSTE';
+    tipo_cliente?: 'ESTACION_33' | 'EXTERNO';
+    contacto?: string;
+    estado: string;
+    fecha_programada: string;
+    created_at: string;
+  };
+}
+
+export interface EstadoWhatsAppConfig {
+  configurado: boolean;
+  apiVersion: string;
+  phoneNumberId: string | null;
+  destinatarios: { telefono: string; fuentes: string[] }[];
+}
+
 export const inventarioService = {
+  // === AUTENTICACIÓN Y SESIÓN ===
+  async iniciarSesion(email: string, password: string) {
+    const res = await apiFetch<{ ok: boolean; token: string; perfil: Perfil }>(
+      '/auth.php?action=login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      }
+    );
+
+    if (!res.ok || !res.data?.token) {
+      return {
+        perfil: null as Perfil | null,
+        error: new Error(res.error || 'No se pudo iniciar sesión.'),
+      };
+    }
+
+    guardarToken(res.data.token);
+    return { perfil: res.data.perfil, error: null as Error | null };
+  },
+
+  async registrarUsuario(email: string, password: string, nombre: string) {
+    const res = await apiFetch<{ ok: boolean; token: string; perfil: Perfil }>(
+      '/auth.php?action=register',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, password, nombre }),
+      }
+    );
+
+    if (!res.ok || !res.data?.token) {
+      return {
+        perfil: null as Perfil | null,
+        error: new Error(res.error || 'No se pudo registrar el usuario.'),
+      };
+    }
+
+    guardarToken(res.data.token);
+    return { perfil: res.data.perfil, error: null as Error | null };
+  },
+
+  async cerrarSesion() {
+    limpiarToken();
+  },
+
   // === SESIÓN Y PERFILES ===
-  async obtenerSesionYPerfil() {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (!session?.user) return { user: null, perfil: null };
+  async obtenerSesionYPerfil(): Promise<{
+    user: UsuarioSesionSimple | null;
+    perfil: Perfil | null;
+  }> {
+    if (!obtenerToken()) {
+      return { user: null, perfil: null };
+    }
 
-    const { data: perfil } = await supabase
-      .from('perfiles')
-      .select('*')
-      .eq('id', session.user.id)
-      .single();
+    const res = await apiFetch<{ ok: boolean; perfil: Perfil }>('/auth.php?action=me');
+    if (!res.ok || !res.data?.perfil) {
+      return { user: null, perfil: null };
+    }
 
-    return { user: session.user, perfil: perfil as Perfil | null };
+    const perfil = res.data.perfil;
+    return {
+      user: { id: perfil.id, email: perfil.email },
+      perfil,
+    };
   },
 
   async listarPerfiles(): Promise<Perfil[]> {
-    const { data } = await supabase
-      .from('perfiles')
-      .select('*')
-      .order('created_at', { ascending: true });
-    return (data as Perfil[]) || [];
+    const res = await apiFetch<{ ok: boolean; usuarios: Perfil[] }>('/auth.php?action=usuarios');
+    if (!res.ok || !res.data?.usuarios) return [];
+    return res.data.usuarios;
   },
 
   async actualizarRol(id: string, rol: RolUsuario) {
-    return supabase.from('perfiles').update({ rol }).eq('id', id);
+    const res = await apiFetch('/auth.php?action=usuarios', {
+      method: 'PUT',
+      body: JSON.stringify({ id, rol }),
+    });
+    return { error: res.ok ? null : new Error(res.error || 'Error al actualizar rol') };
+  },
+
+  async guardarUsuarioAdmin(
+    datos: {
+      id?: string | null;
+      nombre: string;
+      usuario: string;
+      email: string;
+      telefono: string;
+      password?: string;
+      rol: RolUsuario;
+    }
+  ) {
+    const esEdicion = Boolean(datos.id);
+    const res = await apiFetch('/auth.php?action=usuarios', {
+      method: esEdicion ? 'PUT' : 'POST',
+      body: JSON.stringify(datos),
+    });
+    return {
+      ok: res.ok,
+      error: res.ok ? null : new Error(res.error || 'Error al guardar usuario.'),
+    };
+  },
+
+  async eliminarUsuarioAdmin(id: string) {
+    const res = await apiFetch(`/auth.php?action=usuarios&id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    return {
+      ok: res.ok,
+      error: res.ok ? null : new Error(res.error || 'Error al eliminar usuario.'),
+    };
   },
 
   // === PRODUCTOS ===
   async listarProductos(): Promise<Producto[]> {
-    const { data } = await supabase
-      .from('productos')
-      .select('*')
-      .eq('activo', true)
-      .order('id', { ascending: true });
-    return (data as Producto[]) || [];
+    const res = await apiFetch<{ ok: boolean; productos: Producto[] }>('/productos.php');
+    if (!res.ok || !res.data?.productos) return [];
+    return res.data.productos;
   },
 
   async guardarProducto(payload: Partial<Producto>, id?: number) {
-    const { perfil } = await this.obtenerSesionYPerfil();
     const { stock_actual: _stockActual, ...sinStock } = payload;
     void _stockActual;
 
-    let payloadSeguro: Partial<Producto> = { ...sinStock };
+    const endpoint = id ? `/productos.php?id=${id}` : '/productos.php';
+    const res = await apiFetch<{ ok: boolean; producto?: Producto }>(endpoint, {
+      method: id ? 'PUT' : 'POST',
+      body: JSON.stringify(id ? { ...sinStock, id } : sinStock),
+    });
 
-    if (perfil?.rol !== 'admin') {
-      const {
-        costo: _costo,
-        precio_est33: _precio33,
-        precio_otros: _precioOtros,
-        precio_venta: _precioVenta,
-        ...resto
-      } = payloadSeguro;
-      void _costo;
-      void _precio33;
-      void _precioOtros;
-      void _precioVenta;
-      payloadSeguro = resto;
-    }
-
-    if (id) return supabase.from('productos').update(payloadSeguro).eq('id', id);
-    return supabase.from('productos').insert([{ ...payloadSeguro, stock_actual: 0 }]);
+    return {
+      data: res.data?.producto ?? null,
+      error: res.ok ? null : new Error(res.error || 'No se pudo guardar el producto.'),
+    };
   },
 
   async eliminarProducto(id: number) {
-    return supabase.from('productos').delete().eq('id', id);
+    const res = await apiFetch(`/productos.php?id=${id}`, {
+      method: 'DELETE',
+    });
+    return {
+      error: res.ok ? null : new Error(res.error || 'No se pudo eliminar el producto.'),
+    };
   },
 
-  // === TRANSFERENCIAS (RECEPCIONES Y ENTREGAS) ===
-  async listarTransferencias(tipo?: 'ENTRADA' | 'SALIDA'): Promise<Transferencia[]> {
-    let query = supabase.from('transferencias').select('*').order('id', { ascending: false });
-    if (tipo) query = query.eq('tipo', tipo);
-    const { data } = await query;
-    return (data as Transferencia[]) || [];
+  // === TRANSFERENCIAS (RECEPCIONES, ENTREGAS Y PEDIDOS) ===
+  async listarTransferencias(
+    tipo?: 'ENTRADA' | 'SALIDA' | 'AJUSTE',
+    limit?: number
+  ): Promise<Transferencia[]> {
+    const qs = new URLSearchParams();
+    if (tipo) qs.set('tipo', tipo);
+    if (limit) qs.set('limit', String(limit));
+    const sufijo = qs.toString() ? `?${qs.toString()}` : '';
+
+    const res = await apiFetch<{ ok: boolean; transferencias: Transferencia[] }>(
+      `/operaciones.php${sufijo}`
+    );
+    if (!res.ok || !res.data?.transferencias) return [];
+    return res.data.transferencias;
   },
 
-  async crearTransferencia(tipo: 'ENTRADA' | 'SALIDA', usuarioEmail: string, autorNombre: string) {
-    const existentes = await this.listarTransferencias(tipo);
-    const prefijo = tipo === 'ENTRADA' ? 'WH/IN/' : 'WH/OUT/';
-    const folio = `${prefijo}${String(existentes.length + 1).padStart(5, '0')}`;
-
-    const { data, error } = await supabase
-      .from('transferencias')
-      .insert([
-        {
-          folio,
+  async crearTransferencia(tipo: 'ENTRADA' | 'SALIDA', _usuarioEmail: string, autorNombre: string) {
+    void _usuarioEmail;
+    const res = await apiFetch<{ ok: boolean; transferencia: Transferencia | null }>(
+      '/operaciones.php',
+      {
+        method: 'POST',
+        body: JSON.stringify({
           tipo,
           tipo_cliente: 'ESTACION_33',
-          contacto: '',
-          telefono_contacto: '',
-          fecha_programada: new Date().toISOString(),
-          documento_origen: '',
           estado: 'Borrador',
-          nota: '',
-          usuario_email: usuarioEmail,
-          firma_entrega_nombre: '',
-          firma_entrega_data: '',
-          firma_recibe_nombre: '',
-          firma_recibe_data: '',
-        },
-      ])
-      .select()
-      .single();
+          fecha_programada: new Date().toISOString(),
+          mensaje_inicial: `Transferencia creada por ${autorNombre}`,
+        }),
+      }
+    );
 
-    if (data) {
-      await this.agregarMensaje(data.id, autorNombre, 'Transferencia creada', false);
-    }
-    return { data: data as Transferencia | null, error };
+    return {
+      data: res.data?.transferencia ?? null,
+      error: res.ok ? null : new Error(res.error || 'No se pudo crear la transferencia.'),
+    };
+  },
+
+  async crearPedidoConLineas(params: {
+    tipo_cliente: 'ESTACION_33' | 'EXTERNO';
+    contacto: string;
+    telefono_contacto: string;
+    fecha_programada: string;
+    documento_origen: string;
+    nota: string;
+    mensaje_inicial: string;
+    lineas: {
+      producto_id: number;
+      demanda: number;
+      cantidad_real: number;
+      precio_unitario: number;
+    }[];
+  }) {
+    const res = await apiFetch<{ ok: boolean; transferencia: Transferencia | null; folio?: string }>(
+      '/operaciones.php',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          tipo: 'SALIDA',
+          estado: 'Disponible',
+          ...params,
+        }),
+      }
+    );
+
+    return {
+      data: res.data?.transferencia ?? null,
+      error: res.ok ? null : new Error(res.error || 'No se pudo registrar el pedido.'),
+    };
   },
 
   async obtenerTransferenciaPorId(id: number) {
-    const { data: transferencia } = await supabase
-      .from('transferencias')
-      .select('*')
-      .eq('id', id)
-      .single();
-    const { data: lineas } = await supabase
-      .from('transferencia_lineas')
-      .select('*, productos(nombre, unidad_medida, codigo_barras, costo, precio_est33, precio_otros)')
-      .eq('transferencia_id', id)
-      .order('id', { ascending: true });
-    const { data: mensajes } = await supabase
-      .from('transferencia_mensajes')
-      .select('*')
-      .eq('transferencia_id', id)
-      .order('created_at', { ascending: false });
+    const res = await apiFetch<{
+      ok: boolean;
+      transferencia: Transferencia | null;
+      lineas: LineaTransferencia[];
+      mensajes: MensajeChatter[];
+    }>(`/operaciones.php?id=${id}`);
+
+    if (!res.ok || !res.data) {
+      return {
+        transferencia: null as Transferencia | null,
+        lineas: [] as LineaTransferencia[],
+        mensajes: [] as MensajeChatter[],
+      };
+    }
 
     return {
-      transferencia: transferencia as Transferencia | null,
-      lineas: (lineas as LineaTransferencia[]) || [],
-      mensajes: (mensajes as MensajeChatter[]) || [],
+      transferencia: res.data.transferencia ?? null,
+      lineas: res.data.lineas || [],
+      mensajes: res.data.mensajes || [],
     };
   },
 
   async actualizarTransferencia(id: number, datos: Partial<Transferencia>) {
-    return supabase.from('transferencias').update(datos).eq('id', id).select().single();
+    const res = await apiFetch<{ ok: boolean; transferencia: Transferencia | null }>(
+      '/operaciones.php',
+      {
+        method: 'PUT',
+        body: JSON.stringify({ ...datos, id }),
+      }
+    );
+
+    return {
+      data: res.data?.transferencia ?? null,
+      error: res.ok ? null : new Error(res.error || 'No se pudo actualizar la transferencia.'),
+    };
   },
 
   async agregarLinea(
@@ -188,16 +347,21 @@ export const inventarioService = {
     costoUnitario = 0,
     precioUnitario = 0
   ) {
-    return supabase.from('transferencia_lineas').insert([
-      {
+    const res = await apiFetch('/operaciones.php?action=linea', {
+      method: 'POST',
+      body: JSON.stringify({
         transferencia_id: transferenciaId,
         producto_id: productoId,
         demanda,
         cantidad_real: cantidadReal ?? demanda,
         costo_unitario: costoUnitario,
         precio_unitario: precioUnitario,
-      },
-    ]);
+      }),
+    });
+
+    return {
+      error: res.ok ? null : new Error(res.error || 'No se pudo agregar la línea.'),
+    };
   },
 
   async actualizarLinea(
@@ -210,18 +374,28 @@ export const inventarioService = {
       precio_unitario?: number;
     }
   ) {
-    return supabase.from('transferencia_lineas').update(datos).eq('id', lineaId);
+    const res = await apiFetch('/operaciones.php?action=linea', {
+      method: 'PUT',
+      body: JSON.stringify({ linea_id: lineaId, ...datos }),
+    });
+
+    return {
+      error: res.ok ? null : new Error(res.error || 'No se pudo actualizar la línea.'),
+    };
   },
 
   async actualizarCantidadLinea(lineaId: number, cantidadReal: number) {
-    return supabase
-      .from('transferencia_lineas')
-      .update({ cantidad_real: cantidadReal })
-      .eq('id', lineaId);
+    return this.actualizarLinea(lineaId, { cantidad_real: cantidadReal });
   },
 
   async eliminarLinea(lineaId: number) {
-    return supabase.from('transferencia_lineas').delete().eq('id', lineaId);
+    const res = await apiFetch(`/operaciones.php?action=linea&id=${lineaId}`, {
+      method: 'DELETE',
+    });
+
+    return {
+      error: res.ok ? null : new Error(res.error || 'No se pudo eliminar la línea.'),
+    };
   },
 
   async agregarMensaje(
@@ -230,147 +404,75 @@ export const inventarioService = {
     mensaje: string,
     esNotaInterna: boolean
   ) {
-    return supabase.from('transferencia_mensajes').insert([
-      {
+    const res = await apiFetch('/operaciones.php?action=mensaje', {
+      method: 'POST',
+      body: JSON.stringify({
         transferencia_id: transferenciaId,
         autor,
         mensaje,
         es_nota_interna: esNotaInterna,
-      },
-    ]);
-  },
-
-  // === ARITMÉTICA DE INVENTARIO DESDE CÓDIGO ===
-  async aplicarMovimientoStock(
-    tipo: 'ENTRADA' | 'SALIDA',
-    items: { producto_id: number; cantidad: number; costo_unitario?: number }[]
-  ) {
-    const productosActuales = await this.listarProductos();
-
-    const acumuladoPorProducto = new Map<number, { cantidad: number; ultimoCosto?: number }>();
-    for (const item of items) {
-      const prev = acumuladoPorProducto.get(item.producto_id) || { cantidad: 0 };
-      acumuladoPorProducto.set(item.producto_id, {
-        cantidad: prev.cantidad + Number(item.cantidad || 0),
-        ultimoCosto: item.costo_unitario !== undefined ? item.costo_unitario : prev.ultimoCosto,
-      });
-    }
-
-    const itemsAgrupados = Array.from(acumuladoPorProducto.entries()).map(
-      ([producto_id, info]) => ({
-        producto_id,
-        cantidad: info.cantidad,
-        costo_unitario: info.ultimoCosto,
-      })
-    );
-
-    // Intentar primero el RPC transaccional en PostgreSQL (permite validar entregas/recepciones a almacenistas con RLS estricto)
-    const { error: rpcError } = await supabase.rpc('aplicar_movimiento_stock_roal', {
-      p_tipo: tipo,
-      p_items: itemsAgrupados,
+      }),
     });
 
-    if (!rpcError) {
-      return { error: null };
-    }
+    return {
+      error: res.ok ? null : new Error(res.error || 'No se pudo publicar el mensaje.'),
+    };
+  },
 
-    const esRpcNoDisponible =
-      rpcError.code === 'PGRST202' ||
-      rpcError.message?.toLowerCase().includes('could not find the function');
-
-    if (!esRpcNoDisponible) {
-      return { error: rpcError };
-    }
-
-    if (tipo === 'SALIDA') {
-      for (const [productoId, info] of acumuladoPorProducto.entries()) {
-        const prod = productosActuales.find((p) => p.id === productoId);
-        if (!prod) continue;
-        if (Number(prod.stock_actual || 0) < info.cantidad) {
-          return {
-            error: new Error(
-              `Stock insuficiente para "${prod.nombre}". Disponible: ${prod.stock_actual} ${prod.unidad_medida}, intentando entregar: ${info.cantidad}.`
-            ),
-          };
-        }
-      }
-    }
-
-    for (const [productoId, info] of acumuladoPorProducto.entries()) {
-      const prod = productosActuales.find((p) => p.id === productoId);
-      if (!prod) continue;
-
-      const delta = tipo === 'ENTRADA' ? info.cantidad : -info.cantidad;
-      const nuevoStock = Number((Number(prod.stock_actual || 0) + delta).toFixed(4));
-
-      const payloadActualizar: Partial<Producto> = { stock_actual: nuevoStock };
-
-      if (tipo === 'ENTRADA' && info.ultimoCosto !== undefined && info.ultimoCosto > 0) {
-        payloadActualizar.costo = info.ultimoCosto;
-      }
-
-      const { error } = await supabase
-        .from('productos')
-        .update(payloadActualizar)
-        .eq('id', prod.id);
-      if (error) return { error };
-    }
-    return { error: null };
+  /**
+   * Mantenido por compatibilidad de firmas con la UI: en PHP 8 el movimiento atómico
+   * de stock se ejecuta dentro de `PUT /api/operaciones.php` al pasar a estado `'Hecho'`.
+   */
+  async aplicarMovimientoStock(
+    _tipo: 'ENTRADA' | 'SALIDA',
+    _items: { producto_id: number; cantidad: number; costo_unitario?: number }[]
+  ) {
+    void _tipo;
+    void _items;
+    return { error: null as Error | null };
   },
 
   // === REPORTES Y EXISTENCIAS ===
   async listarLineasPendientes() {
-    const { data, error } = await supabase
-      .from('transferencia_lineas')
-      .select('producto_id, demanda, cantidad_real, transferencias!inner(tipo, estado)')
-      .in('transferencias.estado', ['Borrador', 'Disponible']);
+    const res = await apiFetch<{
+      ok: boolean;
+      lineas: {
+        producto_id: number;
+        demanda: number;
+        cantidad_real: number;
+        transferencias: { tipo: 'ENTRADA' | 'SALIDA' | 'AJUSTE'; estado: string };
+      }[];
+    }>('/operaciones.php?action=pendientes');
 
-    if (error) {
-      console.error('Error al consultar líneas pendientes:', error.message);
-      return [];
-    }
+    if (!res.ok || !res.data?.lineas) return [];
+    return res.data.lineas;
+  },
 
-    return (data || []) as unknown as {
-      producto_id: number;
-      demanda: number;
-      cantidad_real: number;
-      transferencias: { tipo: 'ENTRADA' | 'SALIDA'; estado: string };
-    }[];
+  async listarMovimientosReporte(): Promise<MovimientoReporteRaw[]> {
+    const res = await apiFetch<{ ok: boolean; movimientos: MovimientoReporteRaw[] }>(
+      '/reportes.php?tipo=movimientos'
+    );
+    if (!res.ok || !res.data?.movimientos) return [];
+    return res.data.movimientos;
   },
 
   // === HISTORIAL DE PRECIOS ===
-  async listarHistorialPrecios(productoId?: number) {
-    let query = supabase
-      .from('productos_historial_precios')
-      .select('*, productos(nombre, codigo_barras, unidad_medida, categoria)')
-      .order('created_at', { ascending: false })
-      .limit(300);
-
-    if (productoId) {
-      query = query.eq('producto_id', productoId);
-    }
-
-    const { data, error } = await query;
-    if (error) {
-      console.error('Error al listar historial de precios:', error.message);
-      return [];
-    }
-    return data || [];
+  async listarHistorialPrecios(productoId?: number): Promise<HistorialPrecio[]> {
+    const qs = productoId ? `&producto_id=${productoId}` : '';
+    const res = await apiFetch<{ ok: boolean; historial: HistorialPrecio[] }>(
+      `/reportes.php?tipo=precios${qs}`
+    );
+    if (!res.ok || !res.data?.historial) return [];
+    return res.data.historial;
   },
 
   // === AJUSTES DE INVENTARIO (SOLO ADMIN) ===
   async listarAjustesInventario(): Promise<{ data: AjusteInventario[]; error: string | null }> {
-    const { data, error } = await supabase
-      .from('ajustes_inventario')
-      .select('*, ajuste_inventario_lineas(*, productos(nombre, codigo_barras, unidad_medida))')
-      .order('created_at', { ascending: false })
-      .limit(100);
-
-    if (error) {
-      console.error('Error al listar ajustes de inventario:', error.message);
-      return { data: [], error: error.message };
+    const res = await apiFetch<{ ok: boolean; ajustes: AjusteInventario[] }>('/ajustes.php');
+    if (!res.ok || !res.data) {
+      return { data: [], error: res.error || 'No se pudo cargar el historial de ajustes.' };
     }
-    return { data: (data as AjusteInventario[]) || [], error: null };
+    return { data: res.data.ajustes || [], error: null };
   },
 
   async registrarAjusteInventario(params: {
@@ -379,12 +481,38 @@ export const inventarioService = {
     firmaBase64: string;
     lineas: InputLineaAjuste[];
   }) {
-    return supabase.rpc('registrar_ajuste_inventario', {
-      p_motivo: params.motivo,
-      p_notas: params.notas,
-      p_firma_base64: params.firmaBase64,
-      p_lineas: params.lineas,
+    const res = await apiFetch<{ ok: boolean; folio?: string; ajuste_id?: number }>(
+      '/ajustes.php',
+      {
+        method: 'POST',
+        body: JSON.stringify(params),
+      }
+    );
+
+    return {
+      data: res.ok ? res.data : null,
+      error: res.ok ? null : new Error(res.error || 'No se pudo registrar el ajuste.'),
+    };
+  },
+
+  // === WHATSAPP (CONFIGURACIÓN Y PRUEBAS) ===
+  async obtenerEstadoWhatsApp(): Promise<EstadoWhatsAppConfig | null> {
+    const res = await apiFetch<{ ok: boolean } & EstadoWhatsAppConfig>('/whatsapp.php');
+    if (!res.ok || !res.data) return null;
+    return {
+      configurado: Boolean(res.data.configurado),
+      apiVersion: res.data.apiVersion || 'v25.0',
+      phoneNumberId: res.data.phoneNumberId || null,
+      destinatarios: res.data.destinatarios || [],
+    };
+  },
+
+  async enviarPruebaWhatsApp(modoPrueba: 'text' | 'template'): Promise<RespuestaNotificacionWA> {
+    const res = await apiFetch<RespuestaNotificacionWA>('/whatsapp.php', {
+      method: 'POST',
+      body: JSON.stringify({ evento: 'PRUEBA', modoPrueba }),
     });
+    if (res.data) return res.data;
+    return { ok: false, error: res.error || 'Error de red al probar WhatsApp' };
   },
 };
-

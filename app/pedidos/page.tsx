@@ -2,7 +2,6 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { CATEGORIAS_ROBLES, inventarioService } from '../../services/stockService';
-import { supabase } from '../../lib/supabase';
 import {
   finalizarCargaGlobal,
   guardarCache,
@@ -83,19 +82,7 @@ function PortalPedidosContenido() {
       }
 
       if (p?.id) {
-        let query = supabase
-          .from('transferencias')
-          .select('*')
-          .eq('tipo', 'SALIDA')
-          .order('id', { ascending: false })
-          .limit(30);
-
-        if (p.rol === 'estacion33' || p.rol === 'comprador') {
-          query = query.eq('usuario_id', p.id);
-        }
-
-        const { data: pedidos } = await query;
-        const listaPedidos = (pedidos as Transferencia[]) || [];
+        const listaPedidos = await inventarioService.listarTransferencias('SALIDA', 30);
         setMisPedidos(listaPedidos);
         guardarCache('pedidos_recientes', listaPedidos);
       }
@@ -130,15 +117,9 @@ function PortalPedidosContenido() {
 
     iniciarCargaGlobal();
     try {
-      const { data } = await supabase
-        .from('transferencia_lineas')
-        .select('*, productos(nombre, unidad_medida, codigo_barras, precio_est33, precio_otros)')
-        .eq('transferencia_id', pedido.id)
-        .order('id', { ascending: true });
-
-      const lineasFrescas = (data as LineaTransferencia[]) || [];
-      setLineasPedidoSeleccionado(lineasFrescas);
-      guardarCache(claveLineas, lineasFrescas);
+      const { lineas } = await inventarioService.obtenerTransferenciaPorId(pedido.id);
+      setLineasPedidoSeleccionado(lineas);
+      guardarCache(claveLineas, lineas);
     } finally {
       setCargandoDetalle(false);
       finalizarCargaGlobal();
@@ -240,68 +221,31 @@ function PortalPedidosContenido() {
     iniciarCargaGlobal();
     try {
       setEnviando(true);
-      let folio = '';
-      const { data: folioRpc, error: errFolioRpc } = await supabase.rpc(
-        'siguiente_folio_transferencia',
-        { p_tipo: 'SALIDA' }
-      );
-      if (!errFolioRpc && typeof folioRpc === 'string' && folioRpc) {
-        folio = folioRpc;
-      } else {
-        const existentes = await inventarioService.listarTransferencias('SALIDA');
-        folio = `WH/OUT/${String(existentes.length + 1).padStart(5, '0')}`;
-      }
-
-      const { data: orden, error } = await supabase
-        .from('transferencias')
-        .insert([
-          {
-            folio,
-            tipo: 'SALIDA',
-            tipo_cliente: tipoClienteFinal,
-            contacto: clienteFinal,
-            telefono_contacto: telefonoFinal,
-            fecha_programada: fechaEntrega
-              ? new Date(fechaEntrega).toISOString()
-              : new Date().toISOString(),
-            documento_origen:
-              tipoClienteFinal === 'ESTACION_33' ? 'PEDIDO ESTACIÓN 33' : 'PEDIDO CLIENTE NORMAL',
-            estado: 'Disponible',
-            nota: notaPedido.trim(),
-            usuario_id: perfil.id,
-            usuario_email: perfil.email,
-            firma_entrega_nombre: '',
-            firma_entrega_data: '',
-            firma_recibe_nombre: '',
-            firma_recibe_data: '',
-          },
-        ])
-        .select()
-        .single();
+      const { data: orden, error } = await inventarioService.crearPedidoConLineas({
+        tipo_cliente: tipoClienteFinal,
+        contacto: clienteFinal,
+        telefono_contacto: telefonoFinal,
+        fecha_programada: fechaEntrega
+          ? new Date(fechaEntrega).toISOString()
+          : new Date().toISOString(),
+        documento_origen:
+          tipoClienteFinal === 'ESTACION_33' ? 'PEDIDO ESTACIÓN 33' : 'PEDIDO CLIENTE NORMAL',
+        nota: notaPedido.trim(),
+        mensaje_inicial: `Pedido levantado (${
+          tipoClienteFinal === 'ESTACION_33' ? 'Tarifa Estación 33' : 'Tarifa Cliente'
+        }) por $${totalPedido.toFixed(2)}`,
+        lineas: carrito.map((item) => ({
+          producto_id: item.producto.id,
+          demanda: item.cantidad,
+          cantidad_real: item.cantidad,
+          precio_unitario: obtenerPrecioActivo(item.producto),
+        })),
+      });
 
       if (error || !orden) {
         alert('Error al crear pedido: ' + (error?.message || 'Error desconocido'));
         return;
       }
-
-      const lineasInsert = carrito.map((item) => ({
-        transferencia_id: orden.id,
-        producto_id: item.producto.id,
-        demanda: item.cantidad,
-        cantidad_real: item.cantidad,
-        precio_unitario: obtenerPrecioActivo(item.producto),
-      }));
-
-      await supabase.from('transferencia_lineas').insert(lineasInsert);
-
-      await inventarioService.agregarMensaje(
-        orden.id,
-        perfil.nombre,
-        `Pedido levantado (${
-          tipoClienteFinal === 'ESTACION_33' ? 'Tarifa Estación 33' : 'Tarifa Cliente'
-        }) por $${totalPedido.toFixed(2)}`,
-        false
-      );
 
       await notificarStaffPorWhatsApp({
         evento: 'NUEVO_PEDIDO',

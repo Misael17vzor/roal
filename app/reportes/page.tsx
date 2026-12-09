@@ -2,7 +2,6 @@
 
 import { Fragment, Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { supabase } from '../../lib/supabase';
 import {
   finalizarCargaGlobal,
   guardarCache,
@@ -32,10 +31,10 @@ interface MovimientoPlano {
   transferencia_id: number;
   folio: string;
   recoleccion: string;
-  tipo: 'ENTRADA' | 'SALIDA';
+  tipo: 'ENTRADA' | 'SALIDA' | 'AJUSTE';
   tipo_operacion: string;
   contacto: string;
-  estado_raw: 'Borrador' | 'Disponible' | 'Hecho' | 'Cancelado';
+  estado_raw: 'Borrador' | 'Disponible' | 'Hecho' | 'Cancelado' | string;
   estado: string;
   fecha_programada: string;
   created_at: string;
@@ -155,50 +154,18 @@ function AnalisisMovimientosContenido() {
     const cargarMovimientos = async () => {
       iniciarCargaGlobal();
       try {
-        const [{ perfil: p }, { data, error }] = await Promise.all([
+        const [{ perfil: p }, data] = await Promise.all([
           inventarioService.obtenerSesionYPerfil(),
-          supabase
-            .from('transferencia_lineas')
-            .select(
-              `
-              id,
-              transferencia_id,
-              producto_id,
-              demanda,
-              cantidad_real,
-              costo_unitario,
-              precio_unitario,
-              productos (
-                nombre,
-                codigo_barras,
-                categoria,
-                unidad_medida,
-                costo,
-                precio_est33,
-                precio_otros
-              ),
-              transferencias!inner (
-                id,
-                folio,
-                tipo,
-                tipo_cliente,
-                contacto,
-                estado,
-                fecha_programada,
-                created_at
-              )
-            `
-            )
-            .order('id', { ascending: false }),
+          inventarioService.listarMovimientosReporte(),
         ]);
 
         setPerfil(p);
         if (p) guardarCache('perfil_actual', p);
 
-        if (!error && data) {
-          const planos: MovimientoPlano[] = (data as unknown as any[]).map((row) => {
+        if (data) {
+          const planos: MovimientoPlano[] = data.map((row) => {
             const tr = row.transferencias;
-            const pr = row.productos || {};
+            const pr = row.productos;
             const esEntrada = tr.tipo === 'ENTRADA';
 
             const demanda = Number(row.demanda || 0);
@@ -213,12 +180,12 @@ function AnalisisMovimientosContenido() {
             const costoUnit =
               Number(row.costo_unitario || 0) > 0
                 ? Number(row.costo_unitario)
-                : Number(pr.costo || 0);
+                : Number(pr?.costo || 0);
 
             const precioFallback =
               tr.tipo_cliente === 'EXTERNO'
-                ? Number(pr.precio_otros || 0)
-                : Number(pr.precio_est33 || 0);
+                ? Number(pr?.precio_otros || 0)
+                : Number(pr?.precio_est33 || 0);
 
             const precioUnit =
               Number(row.precio_unitario || 0) > 0
@@ -234,7 +201,12 @@ function AnalisisMovimientosContenido() {
               folio: tr.folio,
               recoleccion: `${tr.folio} (${contactoLimpio})`,
               tipo: tr.tipo,
-              tipo_operacion: esEntrada ? 'Recepciones (Entrante)' : 'Órdenes de entrega (Saliente)',
+              tipo_operacion:
+                tr.tipo === 'ENTRADA'
+                  ? 'Recepciones (Entrante)'
+                  : tr.tipo === 'AJUSTE'
+                  ? 'Ajustes de inventario'
+                  : 'Órdenes de entrega (Saliente)',
               contacto: contactoLimpio,
               estado_raw: tr.estado,
               estado: traducirEstadoOdoo(tr.estado),
@@ -242,10 +214,10 @@ function AnalisisMovimientosContenido() {
               created_at: tr.created_at || tr.fecha_programada,
               fecha: formatearMes(tr.fecha_programada),
               fecha_creacion: formatearMes(tr.created_at || tr.fecha_programada),
-              codigo_barras: pr.codigo_barras || 'S/C',
-              producto: `[${pr.codigo_barras || 'S/C'}] ${pr.nombre || 'Producto'}`,
-              categoria: pr.categoria || '01 INSUMOS',
-              unidad_medida: pr.unidad_medida || 'pza',
+              codigo_barras: pr?.codigo_barras || 'S/C',
+              producto: `[${pr?.codigo_barras || 'S/C'}] ${pr?.nombre || 'Producto'}`,
+              categoria: pr?.categoria || '01 INSUMOS',
+              unidad_medida: pr?.unidad_medida || 'pza',
               cantidad_efectiva: cantidadEfectiva,
               importe,
             };
@@ -1179,7 +1151,7 @@ function AnalisisMovimientosContenido() {
                           totFila.lineas.map((lin) => (
                             <tr
                               key={`sub-${lin.id}`}
-                              onClick={() => router.push(`/operaciones/${lin.transferencia_id}`)}
+                              onClick={() => router.push(`/operaciones/detalle?id=${lin.transferencia_id}`)}
                               className="bg-slate-50/70 hover:bg-amber-50/60 cursor-pointer text-[11px] text-slate-600"
                             >
                               <td className="py-1.5 px-3 pl-11 border-r border-slate-200">

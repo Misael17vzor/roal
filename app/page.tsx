@@ -9,7 +9,6 @@ import {
   invalidarCache,
   obtenerCache,
 } from '../lib/cache';
-import { supabase } from '../lib/supabase';
 import { SkeletonFilasTabla } from '../components/SkeletonTabla';
 import { inventarioService } from '../services/stockService';
 import { Perfil, Producto, Transferencia } from '../types/stock';
@@ -342,18 +341,11 @@ function ResumenInventarioContenido() {
           guardarCache('operaciones_TODAS', listaTransf);
           guardarCache('productos', listaProds);
         } else if (p?.id) {
-          // Clientes externos / Estación 33: solo sus propios pedidos, nunca datos internos de almacén
-          const { data: propios } = await supabase
-            .from('transferencias')
-            .select('*')
-            .eq('tipo', 'SALIDA')
-            .eq('usuario_id', p.id)
-            .order('id', { ascending: false })
-            .limit(30);
+          // Clientes externos / Estación 33: el endpoint PHP filtra estrictamente sus propios pedidos
+          const propios = await inventarioService.listarTransferencias('SALIDA', 30);
           if (cancelado) return;
-          const listaPropia = (propios as Transferencia[]) || [];
-          setMisPedidos(listaPropia);
-          guardarCache('pedidos_recientes', listaPropia);
+          setMisPedidos(propios);
+          guardarCache('pedidos_recientes', propios);
         }
       } finally {
         if (!cancelado) setCargando(false);
@@ -414,7 +406,7 @@ function ResumenInventarioContenido() {
         perfil?.nombre || email
       );
       invalidarCache('operaciones*', 'pedidos_recientes', 'movimientos_reporte');
-      if (data) router.push(`/operaciones/${data.id}`);
+      if (data) router.push(`/operaciones/detalle?id=${data.id}`);
     } finally {
       finalizarCargaGlobal();
     }
@@ -794,18 +786,18 @@ function ResumenInventarioContenido() {
                       <tr
                         key={t.id}
                         tabIndex={0}
-                        onClick={() => router.push(`/operaciones/${t.id}`)}
+                        onClick={() => router.push(`/operaciones/detalle?id=${t.id}`)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            router.push(`/operaciones/${t.id}`);
+                            router.push(`/operaciones/detalle?id=${t.id}`);
                           }
                         }}
                         className="hover:bg-[#F2F2F2]/60 cursor-pointer transition-colors"
                       >
                         <td className="py-3 px-3 font-semibold text-[#0D0D0D]">{t.folio}</td>
                         <td className="py-3 px-3 text-neutral-600">
-                          {t.tipo === 'ENTRADA' ? 'Recepción' : 'Entrega'}
+                          {t.tipo === 'ENTRADA' ? 'Recepción' : t.tipo === 'AJUSTE' ? 'Ajuste' : 'Entrega'}
                         </td>
                         <td className="py-3 px-3 text-neutral-700 truncate max-w-[180px]">
                           {t.contacto || 'Sin contacto'}

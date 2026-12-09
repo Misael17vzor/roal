@@ -1,3 +1,5 @@
+import { apiFetch } from './apiClient';
+
 export interface ItemNotificacionWA {
   nombre: string;
   codigo?: string;
@@ -28,7 +30,7 @@ export interface RespuestaNotificacionWA {
 export async function notificarStaffPorWhatsApp(params: {
   evento: 'NUEVO_PEDIDO' | 'PEDIDO_ENTREGADO' | 'ORDEN_EN_CURSO';
   folio: string;
-  tipo: 'ENTRADA' | 'SALIDA';
+  tipo: 'ENTRADA' | 'SALIDA' | 'AJUSTE';
   cliente: string;
   items: ItemNotificacionWA[];
   total?: number;
@@ -37,17 +39,15 @@ export async function notificarStaffPorWhatsApp(params: {
   recibidoPor?: string;
 }): Promise<RespuestaNotificacionWA | null> {
   try {
-    const res = await fetch('/api/whatsapp/notificar', {
+    const res = await apiFetch<RespuestaNotificacionWA>('/whatsapp.php', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
     });
 
-    const data: RespuestaNotificacionWA | null = await res.json().catch(() => null);
-    if (!res.ok || (data && data.fallidos && data.fallidos > 0)) {
-      console.warn('Aviso al enviar notificación interna de WhatsApp:', data);
+    if (!res.ok || (res.data && res.data.fallidos && res.data.fallidos > 0)) {
+      console.warn('Aviso al enviar notificación interna de WhatsApp:', res.data || res.error);
     }
-    return data;
+    return res.data;
   } catch (err) {
     // Nunca bloquea la operación del usuario si falla la red
     console.error('No se pudo enviar la notificación interna de WhatsApp:', err);

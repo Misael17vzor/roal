@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { inventarioService } from '@/services/stockService';
 
 export default function LoginPage() {
   const [modoRegistro, setModoRegistro] = useState(false);
@@ -21,52 +21,27 @@ export default function LoginPage() {
     setCargando(true);
 
     try {
-      let userId: string | undefined;
+      const resultado = modoRegistro
+        ? await inventarioService.registrarUsuario(
+            form.email.trim(),
+            form.password,
+            form.nombre.trim()
+          )
+        : await inventarioService.iniciarSesion(form.email.trim(), form.password);
 
-      if (modoRegistro) {
-        const { data: regData, error: errReg } = await supabase.auth.signUp({
-          email: form.email.trim(),
-          password: form.password,
-          options: { data: { nombre: form.nombre.trim() } },
-        });
-        if (errReg) {
-          setError(errReg.message);
-          return;
-        }
-        userId = regData.user?.id;
-      } else {
-        const { data, error: errLogin } = await supabase.auth.signInWithPassword({
-          email: form.email.trim(),
-          password: form.password,
-        });
-        if (errLogin) {
-          setError(`Error: ${errLogin.message}`);
-          return;
-        }
-        if (!data.session) {
-          setError('No se pudo crear la sesión en este navegador.');
-          return;
-        }
-        userId = data.user?.id;
+      if (resultado.error || !resultado.perfil) {
+        setError(resultado.error?.message || 'No se pudo iniciar sesión.');
+        return;
       }
 
-      let destino = '/';
-      if (userId) {
-        const { data: perfilData } = await supabase
-          .from('perfiles')
-          .select('rol')
-          .eq('id', userId)
-          .single();
-        if (perfilData?.rol === 'estacion33' || perfilData?.rol === 'comprador') {
-          destino = '/pedidos';
-        }
-      }
+      const rol = resultado.perfil.rol;
+      const destino = rol === 'estacion33' || rol === 'comprador' ? '/pedidos' : '/';
 
       setTimeout(() => {
         window.location.href = destino;
       }, 150);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Error de conexión con Supabase.');
+      setError(err instanceof Error ? err.message : 'Error de conexión con el servidor.');
     } finally {
       setCargando(false);
     }

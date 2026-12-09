@@ -1,0 +1,34 @@
+Options -MultiViews
+DirectoryIndex index.html
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Pasar cabecera Authorization (Bearer JWT) hacia PHP en CGI/FastCGI
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+  # Dejar pasar libremente todas las peticiones al backend PHP (/api/*.php)
+  RewriteRule ^api/ - [L]
+
+  # Servir archivos y directorios físicos existentes sin reescritura
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Si existe ruta/index.html (generado por Next.js con trailingSlash: true)
+  RewriteCond %{REQUEST_FILENAME}/index.html -f
+  RewriteRule ^(.+?)/?$ $1/index.html [L]
+
+  # Si existe archivo .html directo (ej. /productos -> /productos.html)
+  RewriteCond %{REQUEST_FILENAME}.html -f
+  RewriteRule ^(.+?)/?$ $1.html [L]
+
+  # Fallback para rutas del cliente no encontradas
+  ErrorDocument 404 /404.html
+</IfModule>
+
+# Seguridad adicional: proteger archivos ocultos (.env, .htaccess, .git)
+<FilesMatch "^\.">
+  Require all denied
+</FilesMatch>

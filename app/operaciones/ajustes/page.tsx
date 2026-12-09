@@ -207,7 +207,7 @@ function AjustesInventarioContenido() {
       } else if (!conservarAviso) {
         setAviso({
           tipo: 'err',
-          texto: `No se pudo cargar el historial de ajustes (${histRes.error}). Verifica los permisos GRANT SELECT en Supabase ejecutando supabase/ajustes_inventario_rls.sql.`,
+          texto: `No se pudo cargar el historial de ajustes (${histRes.error}). Verifica tu sesión de administrador y la conexión con /api/ajustes.php.`,
         });
       }
     } catch (err) {
@@ -253,7 +253,7 @@ function AjustesInventarioContenido() {
         } else {
           setAviso({
             tipo: 'err',
-            texto: `No se pudo cargar el historial de ajustes (${histRes.error}). Verifica los permisos GRANT SELECT en Supabase ejecutando supabase/ajustes_inventario_rls.sql.`,
+            texto: `No se pudo cargar el historial de ajustes (${histRes.error}). Verifica tu sesión de administrador y la conexión con /api/ajustes.php.`,
           });
         }
       } catch (err) {
