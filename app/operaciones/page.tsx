@@ -128,100 +128,111 @@ function ListaOperacionesVista({
   const badgeEstado = (estado: Transferencia['estado']) => {
     switch (estado) {
       case 'Hecho':
-        return 'bg-emerald-100 text-emerald-800';
+        return 'bg-emerald-50 text-emerald-700';
       case 'Disponible':
-        return 'bg-teal-100 text-teal-800';
+        return 'bg-[#F2CA50]/25 text-[#0D0D0D]';
       case 'Cancelado':
-        return 'bg-red-100 text-red-700';
+        return 'bg-rose-50 text-rose-600';
       default:
-        return 'bg-slate-100 text-slate-700';
+        return 'bg-[#F2F2F2] text-neutral-600';
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
-      {/* Barra superior */}
-      <div className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleCrear}
-            className="bg-[#714B67] hover:bg-[#5d3d54] text-white text-xs font-semibold px-3 py-1.5 rounded-xs"
-          >
-            Nuevo
-          </button>
-          <div>
-            <div className="flex items-center gap-1 text-[11px]">
-              <button
-                onClick={() => router.push('/')}
-                className="text-[#017E84] hover:underline"
-              >
-                Resumen de inventario
-              </button>
-              <span className="text-slate-400">/</span>
-              <span className="text-slate-600">{titulo}</span>
+    <div className="min-h-screen bg-[#F2F2F2] text-[#0D0D0D]">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+        {/* Cabecera estilo SaaS */}
+        <div className="roal-card p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={handleCrear}
+              className="roal-btn-primary text-xs px-4 py-2 cursor-pointer"
+            >
+              + Nueva
+            </button>
+            <div>
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => router.push('/')}
+                  className="text-[#BF8B2A] hover:text-[#0D0D0D] font-semibold"
+                >
+                  ← Resumen de inventario
+                </button>
+                <span className="text-neutral-300">/</span>
+                <span className="text-neutral-500">{titulo}</span>
+              </div>
+              <h1 className="text-lg font-bold text-[#0D0D0D] tracking-tight">{titulo}</h1>
             </div>
-            <h1 className="text-sm font-semibold text-slate-800">{titulo}</h1>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <input
+              type="search"
+              name="busqueda_operaciones"
+              aria-label="Buscar operaciones por folio, contacto u origen"
+              placeholder="Buscar folio, contacto u origen…"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              className="border border-neutral-200 bg-[#FEFEFE] rounded-xl px-3.5 py-2 text-xs w-60 focus-visible:outline-none focus-visible:border-[#BF8B2A] focus-visible:ring-2 focus-visible:ring-[#F2CA50]/30"
+            />
+            <span className="text-xs text-neutral-500 tabular-nums font-medium">
+              {transferenciasFiltradas.length} registros
+            </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <input
-            type="text"
-            placeholder="Buscar folio, contacto u origen..."
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            className="border border-slate-300 rounded-xs px-2.5 py-1 text-xs w-56 focus:outline-none focus:border-[#017E84]"
-          />
-          <span className="text-xs text-slate-500">
-            {transferenciasFiltradas.length} registros
-          </span>
-        </div>
-      </div>
-
-      {/* Tabla */}
-      <div className="p-4">
-        <div className="bg-white border border-slate-200 rounded-xs overflow-x-auto shadow-2xs">
+        {/* Tabla */}
+        <div className="roal-card overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 font-semibold">
-                <th className="py-2.5 px-3">Referencia</th>
-                <th className="py-2.5 px-3">Tipo</th>
-                <th className="py-2.5 px-3">Contacto</th>
-                <th className="py-2.5 px-3">Fecha programada</th>
-                <th className="py-2.5 px-3">Documento origen</th>
-                <th className="py-2.5 px-3">Estado</th>
+              <tr className="border-b border-neutral-100 text-neutral-500 font-semibold">
+                <th className="py-3.5 px-4">Referencia</th>
+                <th className="py-3.5 px-4">Tipo</th>
+                <th className="py-3.5 px-4">Contacto</th>
+                <th className="py-3.5 px-4">Fecha programada</th>
+                <th className="py-3.5 px-4">Documento origen</th>
+                <th className="py-3.5 px-4 text-right">Estado</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-neutral-100">
               {cargando && transferencias.length === 0 ? (
                 <SkeletonFilasTabla columnas={6} filas={8} />
               ) : transferenciasFiltradas.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="p-6 text-center text-xs text-slate-500">
-                    No hay movimientos registrados. Haz clic en <strong>Nuevo</strong> para crear uno.
+                  <td colSpan={6} className="p-8 text-center text-xs text-neutral-400">
+                    No hay movimientos registrados. Haz clic en <strong>+ Nueva</strong> para crear uno.
                   </td>
                 </tr>
               ) : (
                 transferenciasFiltradas.map((t) => (
                   <tr
                     key={t.id}
+                    tabIndex={0}
                     onClick={() => router.push(`/operaciones/${t.id}`)}
-                    className="hover:bg-slate-50 cursor-pointer"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        router.push(`/operaciones/${t.id}`);
+                      }
+                    }}
+                    className="hover:bg-[#F2CA50]/10 cursor-pointer transition-colors"
                   >
-                    <td className="py-2.5 px-3 font-semibold text-[#017E84]">{t.folio}</td>
-                    <td className="py-2.5 px-3 text-slate-600">
+                    <td className="py-3.5 px-4 font-bold text-[#0D0D0D]">{t.folio}</td>
+                    <td className="py-3.5 px-4 text-neutral-600">
                       {t.tipo === 'ENTRADA' ? 'Recepción' : 'Entrega'}
                     </td>
-                    <td className="py-2.5 px-3">{t.contacto || '-'}</td>
-                    <td className="py-2.5 px-3">
+                    <td className="py-3.5 px-4 text-neutral-700">{t.contacto || '—'}</td>
+                    <td className="py-3.5 px-4 tabular-nums text-neutral-500">
                       {t.fecha_programada
                         ? new Date(t.fecha_programada).toLocaleDateString('es-MX')
-                        : '-'}
+                        : '—'}
                     </td>
-                    <td className="py-2.5 px-3">{t.documento_origen || '-'}</td>
-                    <td className="py-2.5 px-3">
+                    <td className="py-3.5 px-4 text-neutral-500">{t.documento_origen || '—'}</td>
+                    <td className="py-3.5 px-4 text-right">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${badgeEstado(
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badgeEstado(
                           t.estado
                         )}`}
                       >
@@ -258,28 +269,13 @@ export default function OperacionesPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
-          <div className="bg-white border-b border-slate-200 px-4 py-2 flex items-center justify-between">
-            <h1 className="text-sm font-semibold text-slate-800">Operaciones</h1>
-          </div>
-          <div className="p-4">
-            <div className="bg-white border border-slate-200 rounded-xs overflow-x-auto shadow-2xs">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 font-semibold">
-                    <th className="py-2.5 px-3">Referencia</th>
-                    <th className="py-2.5 px-3">Tipo</th>
-                    <th className="py-2.5 px-3">Contacto</th>
-                    <th className="py-2.5 px-3">Fecha programada</th>
-                    <th className="py-2.5 px-3">Documento origen</th>
-                    <th className="py-2.5 px-3">Estado</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  <SkeletonFilasTabla columnas={6} filas={8} />
-                </tbody>
-              </table>
-            </div>
+        <div className="min-h-screen bg-[#F2F2F2] p-6">
+          <div className="max-w-7xl mx-auto roal-card overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <tbody className="divide-y divide-neutral-100">
+                <SkeletonFilasTabla columnas={6} filas={8} />
+              </tbody>
+            </table>
           </div>
         </div>
       }

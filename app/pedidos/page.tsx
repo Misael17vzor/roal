@@ -112,6 +112,14 @@ function PortalPedidosContenido() {
     cargarTodo();
   }, []);
 
+  useEffect(() => {
+    const manejarEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPedidoSeleccionado(null);
+    };
+    window.addEventListener('keydown', manejarEscape);
+    return () => window.removeEventListener('keydown', manejarEscape);
+  }, []);
+
   const abrirDetallePedido = async (pedido: Transferencia) => {
     const claveLineas = `pedido_lineas_${pedido.id}`;
     const lineasCache = obtenerCache<LineaTransferencia[]>(claveLineas);
@@ -344,416 +352,451 @@ function PortalPedidosContenido() {
   }, 0);
 
   return (
-    <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
-      <div className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div>
-          <h1 className="text-sm font-bold text-slate-800">Levantar Pedido — ROAL</h1>
-          <p className="text-[11px] text-slate-500">
-            Usuario activo: <strong>{perfil?.nombre || 'Cargando sesión...'}</strong>{' '}
-            {perfil?.rol ? `(${perfil.rol})` : ''}
-          </p>
+    <div className="min-h-screen bg-[#F2F2F2] text-[#0D0D0D]">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+        <div className="roal-card px-5 py-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div>
+            <h1 className="text-lg font-bold text-[#0D0D0D] tracking-tight">
+              Levantar Pedido — ROAL
+            </h1>
+            <p className="text-[11px] text-neutral-500 mt-0.5">
+              Usuario activo: <strong className="text-[#0D0D0D]">{perfil?.nombre || 'Cargando sesión…'}</strong>{' '}
+              {perfil?.rol ? `(${perfil.rol})` : ''}
+            </p>
+          </div>
+
+          {esStaff ? (
+            <div className="flex flex-wrap items-center gap-2.5 bg-[#F2F2F2] p-1.5 rounded-xl">
+              <span className="font-semibold text-neutral-600 pl-2">Tarifa:</span>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => setTarifaSeleccionada('ESTACION_33')}
+                  className={`px-3.5 py-1.5 rounded-lg font-semibold transition-colors ${
+                    tarifaSeleccionada === 'ESTACION_33'
+                      ? 'bg-[#0D0D0D] text-[#F2CA50] shadow-xs'
+                      : 'bg-transparent text-neutral-600 hover:text-[#0D0D0D]'
+                  }`}
+                >
+                  Estación 33
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTarifaSeleccionada('EXTERNO')}
+                  className={`px-3.5 py-1.5 rounded-lg font-semibold transition-colors ${
+                    tarifaSeleccionada === 'EXTERNO'
+                      ? 'bg-[#0D0D0D] text-[#F2CA50] shadow-xs'
+                      : 'bg-transparent text-neutral-600 hover:text-[#0D0D0D]'
+                  }`}
+                >
+                  Cliente Normal
+                </button>
+              </div>
+            </div>
+          ) : (
+            <span className="px-3.5 py-1.5 rounded-xl bg-[#F2CA50]/25 border border-[#BF8B2A]/40 font-bold text-[#0D0D0D]">
+              {perfil?.rol === 'estacion33'
+                ? 'Tarifa Preferencial Estación 33'
+                : 'Tarifa Cliente'}
+            </span>
+          )}
         </div>
 
-        {esStaff ? (
-          <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 p-2 rounded-xs">
-            <span className="font-bold text-slate-700">Lista de precios a aplicar:</span>
-            <div className="flex border border-slate-300 rounded-xs overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setTarifaSeleccionada('ESTACION_33')}
-                className={`px-3 py-1 font-semibold transition ${
-                  tarifaSeleccionada === 'ESTACION_33'
-                    ? 'bg-amber-600 text-white'
-                    : 'bg-white text-slate-700 hover:bg-slate-100'
-                }`}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+          {/* COLUMNA IZQUIERDA (2/3): Catálogo de productos */}
+          <div className="lg:col-span-2 roal-card p-5 space-y-4">
+            <div className="flex flex-wrap gap-2.5">
+              <input
+                type="search"
+                name="busqueda_pedido"
+                aria-label="Buscar producto o código"
+                placeholder="Buscar producto o código ROB-…"
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                className="flex-1 min-w-[200px] border border-neutral-200 bg-[#FEFEFE] rounded-xl px-3.5 py-2 text-xs focus-visible:border-[#BF8B2A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2CA50]/30"
+              />
+              <select
+                aria-label="Filtrar por categoría"
+                value={categoriaFiltro}
+                onChange={(e) => setCategoriaFiltro(e.target.value)}
+                className="border border-neutral-200 rounded-xl px-3 py-2 text-xs bg-[#FEFEFE] focus-visible:border-[#BF8B2A] focus-visible:outline-none"
               >
-                Estación 33
-              </button>
-              <button
-                type="button"
-                onClick={() => setTarifaSeleccionada('EXTERNO')}
-                className={`px-3 py-1 font-semibold border-l border-slate-300 transition ${
-                  tarifaSeleccionada === 'EXTERNO'
-                    ? 'bg-[#017E84] text-white'
-                    : 'bg-white text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                Cliente Normal
-              </button>
+                <option value="TODAS">Todas las categorías</option>
+                {CATEGORIAS_ROBLES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="overflow-x-auto max-h-[65vh] overflow-y-auto border border-neutral-100 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-[#FEFEFE] border-b border-neutral-200 text-neutral-500 font-semibold z-10">
+                  <tr>
+                    <th className="py-3 px-3">Código</th>
+                    <th className="py-3 px-3">Producto</th>
+                    <th className="py-3 px-3">Unidad</th>
+                    {esAdmin && (
+                      <>
+                        <th className="py-3 px-3 text-right text-neutral-400">Costo</th>
+                        <th className="py-3 px-3 text-right text-[#BF8B2A]">Est. 33</th>
+                        <th className="py-3 px-3 text-right text-[#0D0D0D]">Normal</th>
+                      </>
+                    )}
+                    <th className="py-3 px-3 text-right bg-[#F2F2F2]/60">Precio Aplicado</th>
+                    <th className="py-3 px-3 text-center w-36">Cantidad a pedir</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-100">
+                  {cargando && productos.length === 0 ? (
+                    <SkeletonFilasTabla columnas={esAdmin ? 8 : 5} filas={8} />
+                  ) : productosVisibles.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={esAdmin ? 8 : 5}
+                        className="py-8 text-center text-xs text-neutral-400"
+                      >
+                        No hay productos que coincidan con tu búsqueda.
+                      </td>
+                    </tr>
+                  ) : (
+                    productosVisibles.map((p) => {
+                      const precioActivo = obtenerPrecioActivo(p);
+                      const enCarrito = carrito.find((c) => c.producto.id === p.id);
+                      const cantidadActual = enCarrito?.cantidad || 0;
+                      const valorInput =
+                        inputsTexto[p.id] !== undefined
+                          ? inputsTexto[p.id]
+                          : cantidadActual > 0
+                          ? String(cantidadActual)
+                          : '';
+
+                      return (
+                        <tr
+                          key={p.id}
+                          className={`hover:bg-[#F2CA50]/10 transition-colors ${
+                            cantidadActual > 0 ? 'bg-[#F2CA50]/15' : ''
+                          }`}
+                        >
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-neutral-500">
+                            {p.codigo_barras}
+                          </td>
+                          <td className="py-2.5 px-3 font-medium text-[#0D0D0D]">{p.nombre}</td>
+                          <td className="py-2.5 px-3 text-neutral-500">{p.unidad_medida}</td>
+
+                          {esAdmin && (
+                            <>
+                              <td className="py-2.5 px-3 text-right tabular-nums text-neutral-400">
+                                ${Number(p.costo || 0).toFixed(2)}
+                              </td>
+                              <td
+                                className={`py-2.5 px-3 text-right tabular-nums ${
+                                  tarifaSeleccionada === 'ESTACION_33'
+                                    ? 'font-bold text-[#BF8B2A]'
+                                    : 'text-neutral-500'
+                                }`}
+                              >
+                                ${Number(p.precio_est33 ?? p.precio_venta ?? 0).toFixed(2)}
+                              </td>
+                              <td
+                                className={`py-2.5 px-3 text-right tabular-nums ${
+                                  tarifaSeleccionada === 'EXTERNO'
+                                    ? 'font-bold text-[#0D0D0D]'
+                                    : 'text-neutral-500'
+                                }`}
+                              >
+                                ${Number(p.precio_otros ?? p.precio_venta ?? 0).toFixed(2)}
+                              </td>
+                            </>
+                          )}
+
+                          <td className="py-2.5 px-3 text-right tabular-nums font-bold text-[#0D0D0D] bg-[#F2F2F2]/50">
+                            ${precioActivo.toFixed(2)}
+                          </td>
+
+                          <td className="py-2 px-3">
+                            <div className="flex items-center justify-center">
+                              <button
+                                type="button"
+                                disabled={cantidadActual <= 0}
+                                onClick={() =>
+                                  fijarCantidadProducto(p, Math.max(0, cantidadActual - 1))
+                                }
+                                title="Restar 1"
+                                aria-label={`Restar 1 a ${p.nombre}`}
+                                className="w-7 h-7 flex items-center justify-center border border-neutral-200 bg-[#FEFEFE] hover:bg-[#F2F2F2] disabled:opacity-40 rounded-l-lg font-bold text-[#0D0D0D] transition-colors"
+                              >
+                                −
+                              </button>
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                step="any"
+                                min="0"
+                                placeholder="0"
+                                aria-label={`Cantidad para ${p.nombre}`}
+                                value={valorInput}
+                                onFocus={(e) => e.target.select()}
+                                onChange={(e) => manejarCambioInput(p, e.target.value)}
+                                onBlur={() => fijarCantidadProducto(p, cantidadActual)}
+                                className={`w-16 h-7 border-y border-neutral-200 text-center tabular-nums text-xs font-bold focus-visible:outline-none focus-visible:border-[#BF8B2A] ${
+                                  cantidadActual > 0
+                                    ? 'bg-[#F2CA50]/20 text-[#0D0D0D]'
+                                    : 'bg-[#FEFEFE] text-neutral-700'
+                                }`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => fijarCantidadProducto(p, cantidadActual + 1)}
+                                title="Sumar 1"
+                                aria-label={`Sumar 1 a ${p.nombre}`}
+                                className="w-7 h-7 flex items-center justify-center border border-[#0D0D0D] bg-[#0D0D0D] hover:bg-neutral-800 text-[#F2CA50] rounded-r-lg font-bold transition-colors"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
-        ) : (
-          <span className="px-2.5 py-1 rounded-xs bg-teal-50 border border-teal-200 font-semibold text-[#017E84]">
-            {perfil?.rol === 'estacion33'
-              ? 'Tarifa Preferencial Estación 33'
-              : 'Tarifa Cliente'}
-          </span>
-        )}
-      </div>
 
-      <div className="p-4 max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-        {/* COLUMNA IZQUIERDA (2/3): Catálogo de productos */}
-        <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xs p-4 shadow-2xs space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <input
-              type="text"
-              placeholder="Buscar producto o código ROB-..."
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              className="flex-1 min-w-[200px] border border-slate-300 rounded-xs px-3 py-1.5 text-xs focus:border-[#017E84] focus:outline-none"
-            />
-            <select
-              value={categoriaFiltro}
-              onChange={(e) => setCategoriaFiltro(e.target.value)}
-              className="border border-slate-300 rounded-xs px-2.5 py-1.5 text-xs bg-white focus:border-[#017E84] focus:outline-none"
-            >
-              <option value="TODAS">Todas las categorías</option>
-              {CATEGORIAS_ROBLES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* COLUMNA DERECHA (1/3): Resumen del Pedido Actual + Historial */}
+          <div className="space-y-4">
+            <div className="roal-card p-5 space-y-3.5">
+              <div className="flex items-center justify-between border-b border-neutral-100 pb-2.5">
+                <h2 className="text-xs font-bold uppercase tracking-wide text-[#0D0D0D]">
+                  Pedido Actual ({carrito.length})
+                </h2>
+                <span
+                  className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                    (esStaff ? tarifaSeleccionada === 'ESTACION_33' : perfil?.rol === 'estacion33')
+                      ? 'bg-[#F2CA50]/30 text-[#0D0D0D]'
+                      : 'bg-[#0D0D0D] text-[#F2CA50]'
+                  }`}
+                >
+                  {(esStaff ? tarifaSeleccionada === 'ESTACION_33' : perfil?.rol === 'estacion33')
+                    ? 'TARIFA EST. 33'
+                    : 'TARIFA NORMAL'}
+                </span>
+              </div>
 
-          <div className="overflow-x-auto max-h-[65vh] overflow-y-auto border border-slate-100 rounded-xs">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold z-10">
-                <tr>
-                  <th className="py-2 px-3">Código</th>
-                  <th className="py-2 px-3">Producto</th>
-                  <th className="py-2 px-3">Unidad</th>
-                  {esAdmin && (
-                    <>
-                      <th className="py-2 px-3 text-right text-slate-400">Costo</th>
-                      <th className="py-2 px-3 text-right text-amber-700">Est. 33</th>
-                      <th className="py-2 px-3 text-right text-[#017E84]">Normal</th>
-                    </>
-                  )}
-                  <th className="py-2 px-3 text-right bg-slate-100/80">Precio Aplicado</th>
-                  <th className="py-2 px-3 text-center w-36">Cantidad a pedir</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {cargando && productos.length === 0 ? (
-                  <SkeletonFilasTabla columnas={esAdmin ? 8 : 5} filas={8} />
-                ) : productosVisibles.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={esAdmin ? 8 : 5}
-                      className="py-8 text-center text-xs text-slate-400"
+              {esStaff && (
+                <div className="space-y-2.5 bg-[#F2F2F2]/70 p-3 rounded-xl text-xs">
+                  <div>
+                    <label
+                      htmlFor="pedido-cliente-manual"
+                      className="block font-semibold text-[#0D0D0D] mb-1"
                     >
-                      No hay productos que coincidan con tu búsqueda.
-                    </td>
-                  </tr>
-                ) : (
-                  productosVisibles.map((p) => {
-                  const precioActivo = obtenerPrecioActivo(p);
-                  const enCarrito = carrito.find((c) => c.producto.id === p.id);
-                  const cantidadActual = enCarrito?.cantidad || 0;
-                  const valorInput =
-                    inputsTexto[p.id] !== undefined
-                      ? inputsTexto[p.id]
-                      : cantidadActual > 0
-                      ? String(cantidadActual)
-                      : '';
-
-                  return (
-                    <tr
-                      key={p.id}
-                      className={`hover:bg-slate-50 ${cantidadActual > 0 ? 'bg-teal-50/40' : ''}`}
+                      Nombre del cliente / sucursal
+                    </label>
+                    <input
+                      id="pedido-cliente-manual"
+                      type="text"
+                      placeholder={
+                        tarifaSeleccionada === 'ESTACION_33'
+                          ? 'Ej. Estación 33 Domingo Arrieta…'
+                          : 'Ej. Restaurante El Mirador…'
+                      }
+                      value={nombreClienteManual}
+                      onChange={(e) => setNombreClienteManual(e.target.value)}
+                      className="w-full border border-neutral-200 bg-[#FEFEFE] rounded-xl px-3 py-1.5 focus-visible:border-[#BF8B2A] focus-visible:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="pedido-tel-manual"
+                      className="block font-semibold text-[#0D0D0D] mb-1"
                     >
-                      <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
-                        {p.codigo_barras}
-                      </td>
-                      <td className="py-2 px-3 font-medium text-slate-800">{p.nombre}</td>
-                      <td className="py-2 px-3 text-slate-500">{p.unidad_medida}</td>
+                      Teléfono WhatsApp del cliente (opcional)
+                    </label>
+                    <input
+                      id="pedido-tel-manual"
+                      type="tel"
+                      inputMode="tel"
+                      placeholder="6181234567"
+                      value={telefonoClienteManual}
+                      onChange={(e) => setTelefonoClienteManual(e.target.value)}
+                      className="w-full border border-neutral-200 bg-[#FEFEFE] rounded-xl px-3 py-1.5 focus-visible:border-[#BF8B2A] focus-visible:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
 
-                      {esAdmin && (
-                        <>
-                          <td className="py-2 px-3 text-right text-slate-400">
-                            ${Number(p.costo || 0).toFixed(2)}
-                          </td>
-                          <td
-                            className={`py-2 px-3 text-right ${
-                              tarifaSeleccionada === 'ESTACION_33'
-                                ? 'font-bold text-amber-700'
-                                : 'text-slate-500'
-                            }`}
-                          >
-                            ${Number(p.precio_est33 ?? p.precio_venta ?? 0).toFixed(2)}
-                          </td>
-                          <td
-                            className={`py-2 px-3 text-right ${
-                              tarifaSeleccionada === 'EXTERNO'
-                                ? 'font-bold text-[#017E84]'
-                                : 'text-slate-500'
-                            }`}
-                          >
-                            ${Number(p.precio_otros ?? p.precio_venta ?? 0).toFixed(2)}
-                          </td>
-                        </>
-                      )}
+              {carrito.length === 0 ? (
+                <p className="text-xs text-neutral-400 py-4 text-center">
+                  Escribe la cantidad o usa −/+ en la lista para armar el pedido.
+                </p>
+              ) : (
+                <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                  {carrito.map((item) => {
+                    const precioUnit = obtenerPrecioActivo(item.producto);
+                    const valTexto =
+                      inputsTexto[item.producto.id] !== undefined
+                        ? inputsTexto[item.producto.id]
+                        : String(item.cantidad);
 
-                      <td className="py-2 px-3 text-right font-bold text-slate-900 bg-slate-50/70">
-                        ${precioActivo.toFixed(2)}
-                      </td>
+                    return (
+                      <div
+                        key={item.producto.id}
+                        className="flex items-center justify-between gap-2 text-xs border-b border-neutral-100 pb-2"
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="font-semibold text-[#0D0D0D] truncate">
+                            {item.producto.nombre}
+                          </div>
+                          <div className="text-[11px] text-neutral-500 tabular-nums">
+                            ${precioUnit.toFixed(2)} × {item.producto.unidad_medida} ={' '}
+                            <strong className="text-[#0D0D0D]">
+                              ${(precioUnit * item.cantidad).toFixed(2)}
+                            </strong>
+                          </div>
+                        </div>
 
-                      {/* Control directo: botón - / input numérico editable / botón + */}
-                      <td className="py-1.5 px-3">
-                        <div className="flex items-center justify-center">
-                          <button
-                            type="button"
-                            disabled={cantidadActual <= 0}
-                            onClick={() => fijarCantidadProducto(p, Math.max(0, cantidadActual - 1))}
-                            title="Restar 1"
-                            className="w-7 h-7 flex items-center justify-center border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 rounded-l-xs font-bold text-slate-700"
-                          >
-                            -
-                          </button>
+                        <div className="flex items-center gap-1">
                           <input
                             type="number"
+                            inputMode="decimal"
                             step="any"
                             min="0"
-                            placeholder="0"
-                            value={valorInput}
+                            aria-label={`Cantidad en carrito de ${item.producto.nombre}`}
+                            value={valTexto}
                             onFocus={(e) => e.target.select()}
-                            onChange={(e) => manejarCambioInput(p, e.target.value)}
-                            onBlur={() => fijarCantidadProducto(p, cantidadActual)}
-                            className={`w-16 h-7 border-y border-slate-300 text-center text-xs font-bold focus:outline-none focus:border-[#017E84] ${
-                              cantidadActual > 0
-                                ? 'bg-teal-50 text-[#017E84]'
-                                : 'bg-white text-slate-700'
-                            }`}
+                            onChange={(e) => manejarCambioInput(item.producto, e.target.value)}
+                            onBlur={() => fijarCantidadProducto(item.producto, item.cantidad)}
+                            className="w-16 border border-neutral-200 rounded-lg px-2 py-1 text-right tabular-nums font-semibold"
                           />
                           <button
                             type="button"
-                            onClick={() => fijarCantidadProducto(p, cantidadActual + 1)}
-                            title="Sumar 1"
-                            className="w-7 h-7 flex items-center justify-center border border-slate-300 bg-[#017E84] hover:bg-[#01656a] text-white rounded-r-xs font-bold"
+                            onClick={() => fijarCantidadProducto(item.producto, 0)}
+                            title="Quitar del pedido"
+                            aria-label={`Quitar ${item.producto.nombre} del pedido`}
+                            className="text-neutral-400 hover:text-rose-600 px-1 transition-colors"
                           >
-                            +
+                            ✕
                           </button>
                         </div>
-                      </td>
-                    </tr>
-                  );
-                })
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="space-y-2.5 pt-2 text-xs">
+                <div>
+                  <label
+                    htmlFor="pedido-fecha"
+                    className="block font-semibold text-[#0D0D0D] mb-1"
+                  >
+                    Fecha y hora requerida de entrega
+                  </label>
+                  <input
+                    id="pedido-fecha"
+                    type="datetime-local"
+                    value={fechaEntrega}
+                    onChange={(e) => setFechaEntrega(e.target.value)}
+                    className="w-full border border-neutral-200 bg-[#FEFEFE] rounded-xl px-3 py-1.5 text-xs focus-visible:border-[#BF8B2A] focus-visible:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="pedido-nota"
+                    className="block font-semibold text-[#0D0D0D] mb-1"
+                  >
+                    Notas o indicaciones
+                  </label>
+                  <textarea
+                    id="pedido-nota"
+                    rows={2}
+                    placeholder="Ej. Entregar antes de las 2:00 PM…"
+                    value={notaPedido}
+                    onChange={(e) => setNotaPedido(e.target.value)}
+                    className="w-full border border-neutral-200 bg-[#FEFEFE] rounded-xl p-2.5 text-xs focus-visible:border-[#BF8B2A] focus-visible:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between pt-2.5 border-t border-neutral-100 text-sm font-bold text-[#0D0D0D]">
+                  <span>Total estimado:</span>
+                  <span className="text-[#BF8B2A] tabular-nums">${totalPedido.toFixed(2)}</span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={carrito.length === 0 || enviando}
+                  onClick={handleConfirmarPedido}
+                  className="roal-btn-primary w-full py-2.5 cursor-pointer"
+                >
+                  {enviando ? 'Enviando pedido…' : 'Confirmar Pedido'}
+                </button>
+              </div>
+            </div>
+
+            {/* HISTORIAL DE PEDIDOS RECIENTES */}
+            <div className="roal-card p-5 space-y-3">
+              <div className="flex items-center justify-between border-b border-neutral-100 pb-2.5">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-[#0D0D0D]">
+                  {esStaff ? 'Últimos Pedidos Levantados' : 'Mis Pedidos Recientes'} (
+                  {misPedidos.length})
+                </h3>
+                {misPedidos.length > 0 && (
+                  <span className="text-[10px] text-neutral-400">Clic para ver detalle</span>
                 )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* COLUMNA DERECHA (1/3): Resumen del Pedido Actual + Historial */}
-        <div className="space-y-4">
-          <div className="bg-white border border-slate-200 rounded-xs p-4 shadow-2xs space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <h2 className="text-xs font-bold uppercase tracking-wide text-slate-700">
-                Pedido Actual ({carrito.length})
-              </h2>
-              <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-xs ${
-                  (esStaff ? tarifaSeleccionada === 'ESTACION_33' : perfil?.rol === 'estacion33')
-                    ? 'bg-amber-100 text-amber-800'
-                    : 'bg-teal-100 text-teal-800'
-                }`}
-              >
-                {(esStaff ? tarifaSeleccionada === 'ESTACION_33' : perfil?.rol === 'estacion33')
-                  ? 'TARIFA EST. 33'
-                  : 'TARIFA NORMAL'}
-              </span>
-            </div>
-
-            {esStaff && (
-              <div className="space-y-2 bg-slate-50 p-2.5 rounded-xs border border-slate-200 text-xs">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-0.5">
-                    Nombre del cliente / sucursal
-                  </label>
-                  <input
-                    type="text"
-                    placeholder={
-                      tarifaSeleccionada === 'ESTACION_33'
-                        ? 'Ej. Estación 33 Domingo Arrieta'
-                        : 'Ej. Restaurante El Mirador'
-                    }
-                    value={nombreClienteManual}
-                    onChange={(e) => setNombreClienteManual(e.target.value)}
-                    className="w-full border border-slate-300 bg-white rounded-xs px-2 py-1"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-0.5">
-                    Teléfono WhatsApp del cliente (opcional)
-                  </label>
-                  <input
-                    type="tel"
-                    placeholder="6181234567"
-                    value={telefonoClienteManual}
-                    onChange={(e) => setTelefonoClienteManual(e.target.value)}
-                    className="w-full border border-slate-300 bg-white rounded-xs px-2 py-1"
-                  />
-                </div>
               </div>
-            )}
 
-            {carrito.length === 0 ? (
-              <p className="text-xs text-slate-400 py-4 text-center">
-                Escribe la cantidad o usa +/- en la lista para armar el pedido.
-              </p>
-            ) : (
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                {carrito.map((item) => {
-                  const precioUnit = obtenerPrecioActivo(item.producto);
-                  const valTexto =
-                    inputsTexto[item.producto.id] !== undefined
-                      ? inputsTexto[item.producto.id]
-                      : String(item.cantidad);
-
-                  return (
-                    <div
-                      key={item.producto.id}
-                      className="flex items-center justify-between gap-2 text-xs border-b border-slate-100 pb-2"
+              {cargando && misPedidos.length === 0 ? (
+                <SkeletonListaCompacta filas={5} />
+              ) : misPedidos.length === 0 ? (
+                <p className="text-xs text-neutral-400">Aún no hay pedidos registrados.</p>
+              ) : (
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {misPedidos.map((ped) => (
+                    <button
+                      key={ped.id}
+                      type="button"
+                      onClick={() => abrirDetallePedido(ped)}
+                      className="w-full text-left flex items-center justify-between text-xs border border-neutral-100 hover:border-[#BF8B2A]/60 hover:bg-[#F2CA50]/10 rounded-xl px-3 py-2.5 transition-colors group"
                     >
-                      <div className="flex-1 min-w-0">
-                        <div className="font-semibold text-slate-800 truncate">
-                          {item.producto.nombre}
+                      <div className="min-w-0 pr-2">
+                        <div className="font-semibold text-[#0D0D0D] flex items-center gap-1.5">
+                          <span>{ped.folio}</span>
+                          <span className="text-neutral-300 font-normal">—</span>
+                          <span className="truncate max-w-[140px]">{ped.contacto}</span>
                         </div>
-                        <div className="text-[11px] text-slate-500">
-                          ${precioUnit.toFixed(2)} x {item.producto.unidad_medida} ={' '}
-                          <strong className="text-slate-700">
-                            ${(precioUnit * item.cantidad).toFixed(2)}
-                          </strong>
+                        <div className="text-[11px] text-neutral-400 mt-0.5 tabular-nums">
+                          {new Date(ped.fecha_programada).toLocaleDateString('es-MX')} •{' '}
+                          {ped.tipo_cliente === 'ESTACION_33' ? 'Estación 33' : 'Cliente Normal'}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1">
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          value={valTexto}
-                          onFocus={(e) => e.target.select()}
-                          onChange={(e) => manejarCambioInput(item.producto, e.target.value)}
-                          onBlur={() => fijarCantidadProducto(item.producto, item.cantidad)}
-                          className="w-16 border border-slate-300 rounded-xs px-1.5 py-1 text-right font-semibold"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => fijarCantidadProducto(item.producto, 0)}
-                          title="Quitar del pedido"
-                          className="text-slate-400 hover:text-red-600 px-1"
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            ped.estado === 'Hecho'
+                              ? 'text-emerald-600'
+                              : ped.estado === 'Cancelado'
+                              ? 'text-rose-500'
+                              : 'text-[#BF8B2A]'
+                          }`}
                         >
-                          ✕
-                        </button>
+                          {ped.estado === 'Hecho'
+                            ? 'Entregado'
+                            : ped.estado === 'Disponible'
+                            ? 'En preparación'
+                            : ped.estado}
+                        </span>
+                        <span className="text-neutral-300 group-hover:text-[#BF8B2A] text-xs">›</span>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="space-y-2 pt-2 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Fecha y hora requerida de entrega
-                </label>
-                <input
-                  type="datetime-local"
-                  value={fechaEntrega}
-                  onChange={(e) => setFechaEntrega(e.target.value)}
-                  className="w-full border border-slate-300 rounded-xs px-2 py-1 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Notas o indicaciones
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Ej. Entregar antes de las 2:00 PM..."
-                  value={notaPedido}
-                  onChange={(e) => setNotaPedido(e.target.value)}
-                  className="w-full border border-slate-300 rounded-xs p-2 text-xs"
-                />
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-sm font-bold text-slate-800">
-                <span>Total estimado:</span>
-                <span className="text-[#017E84]">${totalPedido.toFixed(2)}</span>
-              </div>
-
-              <button
-                type="button"
-                disabled={carrito.length === 0 || enviando}
-                onClick={handleConfirmarPedido}
-                className="w-full bg-[#714B67] hover:bg-[#5d3d54] text-white font-semibold py-2 rounded-xs disabled:bg-slate-200 disabled:text-slate-400"
-              >
-                {enviando ? 'Enviando pedido...' : 'Confirmar Pedido'}
-              </button>
-            </div>
-          </div>
-
-          {/* HISTORIAL DE PEDIDOS RECIENTES */}
-          <div className="bg-white border border-slate-200 rounded-xs p-4 shadow-2xs space-y-2">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
-                {esStaff ? 'Últimos Pedidos Levantados' : 'Mis Pedidos Recientes'} ({misPedidos.length})
-              </h3>
-              {misPedidos.length > 0 && (
-                <span className="text-[10px] text-slate-400">Clic para ver detalle</span>
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
-
-            {cargando && misPedidos.length === 0 ? (
-              <SkeletonListaCompacta filas={5} />
-            ) : misPedidos.length === 0 ? (
-              <p className="text-xs text-slate-400">Aún no hay pedidos registrados.</p>
-            ) : (
-              <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
-                {misPedidos.map((ped) => (
-                  <button
-                    key={ped.id}
-                    type="button"
-                    onClick={() => abrirDetallePedido(ped)}
-                    className="w-full text-left flex items-center justify-between text-xs border border-slate-100 hover:border-[#017E84] hover:bg-teal-50/40 rounded-xs px-2.5 py-2 transition group"
-                  >
-                    <div>
-                      <div className="font-semibold text-slate-800 group-hover:text-[#017E84] flex items-center gap-1.5">
-                        <span>{ped.folio}</span>
-                        <span className="text-slate-400 font-normal">—</span>
-                        <span className="truncate max-w-[140px]">{ped.contacto}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
-                        {new Date(ped.fecha_programada).toLocaleDateString('es-MX')} •{' '}
-                        {ped.tipo_cliente === 'ESTACION_33' ? 'Estación 33' : 'Cliente Normal'}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={`px-2 py-0.5 rounded-xs text-[11px] font-semibold ${
-                          ped.estado === 'Hecho'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : ped.estado === 'Cancelado'
-                            ? 'bg-red-100 text-red-700'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {ped.estado === 'Hecho'
-                          ? 'Entregado'
-                          : ped.estado === 'Disponible'
-                          ? 'En preparación'
-                          : ped.estado}
-                      </span>
-                      <span className="text-slate-400 group-hover:text-[#017E84] text-xs">›</span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
         </div>
       </div>
@@ -761,27 +804,29 @@ function PortalPedidosContenido() {
       {/* MODAL DE DETALLE DEL PEDIDO ANTERIOR */}
       {pedidoSeleccionado && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Detalle del pedido ${pedidoSeleccionado.folio}`}
           onClick={() => setPedidoSeleccionado(null)}
-          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-[#0D0D0D]/55 backdrop-blur-[1px] z-50 flex items-center justify-center p-4 overscroll-contain"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white border border-slate-200 rounded-xs shadow-xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden text-xs"
+            className="bg-[#FEFEFE] border border-neutral-200 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden text-xs"
           >
-            {/* Cabecera Modal */}
-            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+            <div className="px-6 py-4 bg-[#F2F2F2]/60 border-b border-neutral-200 flex items-center justify-between">
               <div>
                 <div className="flex items-center gap-2.5">
-                  <h3 className="text-base font-bold text-slate-800">
+                  <h3 className="text-base font-bold text-[#0D0D0D]">
                     {pedidoSeleccionado.folio}
                   </h3>
                   <span
-                    className={`px-2 py-0.5 rounded-xs text-[11px] font-semibold ${
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                       pedidoSeleccionado.estado === 'Hecho'
-                        ? 'bg-emerald-100 text-emerald-800'
+                        ? 'bg-emerald-50 text-emerald-700'
                         : pedidoSeleccionado.estado === 'Cancelado'
-                        ? 'bg-red-100 text-red-700'
-                        : 'bg-amber-100 text-amber-800'
+                        ? 'bg-rose-50 text-rose-600'
+                        : 'bg-[#F2CA50]/25 text-[#0D0D0D]'
                     }`}
                   >
                     {pedidoSeleccionado.estado === 'Hecho'
@@ -791,8 +836,8 @@ function PortalPedidosContenido() {
                       : pedidoSeleccionado.estado}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Cliente: <strong>{pedidoSeleccionado.contacto}</strong> • Fecha entrega:{' '}
+                <p className="text-[11px] text-neutral-500 mt-0.5">
+                  Cliente: <strong className="text-[#0D0D0D]">{pedidoSeleccionado.contacto}</strong> •{' '}
                   {new Date(pedidoSeleccionado.fecha_programada).toLocaleString('es-MX', {
                     dateStyle: 'medium',
                     timeStyle: 'short',
@@ -802,37 +847,37 @@ function PortalPedidosContenido() {
 
               <button
                 type="button"
+                aria-label="Cerrar detalle del pedido"
                 onClick={() => setPedidoSeleccionado(null)}
-                className="text-slate-400 hover:text-slate-700 text-base font-bold px-2 py-1"
+                className="text-neutral-400 hover:text-[#0D0D0D] text-base font-bold px-2 py-1 transition-colors"
               >
                 ✕
               </button>
             </div>
 
-            {/* Cuerpo Modal */}
-            <div className="p-5 overflow-y-auto space-y-4 flex-1">
+            <div className="p-6 overflow-y-auto space-y-4 flex-1">
               {cargandoDetalle && lineasPedidoSeleccionado.length === 0 ? (
                 <SkeletonListaCompacta filas={4} />
               ) : lineasPedidoSeleccionado.length === 0 ? (
-                <p className="text-center text-slate-400 py-8">
+                <p className="text-center text-neutral-400 py-8">
                   Este pedido no tiene líneas de productos registradas.
                 </p>
               ) : (
-                <div className="border border-slate-200 rounded-xs overflow-x-auto">
+                <div className="border border-neutral-200 rounded-xl overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
+                    <thead className="bg-[#F2F2F2]/70 border-b border-neutral-200 text-neutral-600 font-semibold">
                       <tr>
-                        <th className="py-2 px-3">Código</th>
-                        <th className="py-2 px-3">Producto</th>
-                        <th className="py-2 px-3 text-right">Pedido</th>
+                        <th className="py-2.5 px-3">Código</th>
+                        <th className="py-2.5 px-3">Producto</th>
+                        <th className="py-2.5 px-3 text-right">Pedido</th>
                         {pedidoSeleccionado.estado === 'Hecho' && (
-                          <th className="py-2 px-3 text-right text-[#017E84]">Entregado</th>
+                          <th className="py-2.5 px-3 text-right text-[#BF8B2A]">Entregado</th>
                         )}
-                        <th className="py-2 px-3 text-right">Precio unit.</th>
-                        <th className="py-2 px-3 text-right">Subtotal</th>
+                        <th className="py-2.5 px-3 text-right">Precio unit.</th>
+                        <th className="py-2.5 px-3 text-right">Subtotal</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-neutral-100">
                       {lineasPedidoSeleccionado.map((l) => {
                         const cantPedida = Number(l.demanda || 0);
                         const cantEntregada = Number(l.cantidad_real ?? l.demanda ?? 0);
@@ -848,24 +893,24 @@ function PortalPedidosContenido() {
 
                         return (
                           <tr key={l.id}>
-                            <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
+                            <td className="py-2.5 px-3 font-mono text-[11px] text-neutral-500">
                               {l.productos?.codigo_barras || '-'}
                             </td>
-                            <td className="py-2 px-3 font-medium text-slate-800">
+                            <td className="py-2.5 px-3 font-medium text-[#0D0D0D]">
                               {l.productos?.nombre || 'Producto'}
                             </td>
-                            <td className="py-2 px-3 text-right text-slate-600">
+                            <td className="py-2.5 px-3 text-right tabular-nums text-neutral-600">
                               {cantPedida} {l.productos?.unidad_medida}
                             </td>
                             {pedidoSeleccionado.estado === 'Hecho' && (
-                              <td className="py-2 px-3 text-right font-semibold text-[#017E84]">
+                              <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-[#BF8B2A]">
                                 {cantEntregada} {l.productos?.unidad_medida}
                               </td>
                             )}
-                            <td className="py-2 px-3 text-right text-slate-600">
+                            <td className="py-2.5 px-3 text-right tabular-nums text-neutral-600">
                               ${precioUnit.toFixed(2)}
                             </td>
-                            <td className="py-2 px-3 text-right font-bold text-slate-800">
+                            <td className="py-2.5 px-3 text-right tabular-nums font-bold text-[#0D0D0D]">
                               ${(cantCalculo * precioUnit).toFixed(2)}
                             </td>
                           </tr>
@@ -877,29 +922,28 @@ function PortalPedidosContenido() {
               )}
 
               {pedidoSeleccionado.nota && (
-                <div className="bg-amber-50 border border-amber-200 rounded-xs p-3 text-amber-900">
+                <div className="bg-[#F2CA50]/20 border border-[#BF8B2A]/40 rounded-xl p-3 text-[#0D0D0D]">
                   <strong>Notas del pedido:</strong> {pedidoSeleccionado.nota}
                 </div>
               )}
 
-              <div className="flex justify-end pt-2 border-t border-slate-200">
+              <div className="flex justify-end pt-2 border-t border-neutral-100">
                 <div className="text-right">
-                  <span className="text-slate-500 mr-3">Total del pedido:</span>
-                  <span className="text-base font-bold text-[#017E84]">
+                  <span className="text-neutral-500 mr-3">Total del pedido:</span>
+                  <span className="text-base font-bold text-[#BF8B2A] tabular-nums">
                     ${totalDetalleModal.toFixed(2)}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Pie Modal */}
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="px-6 py-3.5 bg-[#F2F2F2]/60 border-t border-neutral-200 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {lineasPedidoSeleccionado.length > 0 && (
                   <button
                     type="button"
                     onClick={repetirPedidoEnCarrito}
-                    className="bg-[#017E84] hover:bg-[#01656a] text-white font-semibold px-3 py-1.5 rounded-xs"
+                    className="roal-btn-primary px-4 py-2 cursor-pointer"
                   >
                     ↻ Volver a pedir estos productos
                   </button>
@@ -909,7 +953,7 @@ function PortalPedidosContenido() {
               <button
                 type="button"
                 onClick={() => setPedidoSeleccionado(null)}
-                className="border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium px-4 py-1.5 rounded-xs"
+                className="border border-neutral-200 bg-[#FEFEFE] hover:bg-neutral-100 text-[#0D0D0D] font-medium px-4 py-2 rounded-xl"
               >
                 Cerrar
               </button>
@@ -925,14 +969,9 @@ export default function PortalPedidosPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
-          <div className="bg-white border-b border-slate-200 px-4 py-3 text-xs">
-            <h1 className="text-sm font-bold text-slate-800">Levantar Pedido — ROAL</h1>
-          </div>
-          <div className="p-4 max-w-7xl mx-auto">
-            <div className="bg-white border border-slate-200 rounded-xs p-4">
-              <SkeletonListaCompacta filas={6} />
-            </div>
+        <div className="min-h-screen bg-[#F2F2F2] p-6">
+          <div className="max-w-7xl mx-auto roal-card p-5">
+            <SkeletonListaCompacta filas={6} />
           </div>
         </div>
       }

@@ -1,5 +1,7 @@
 import { supabase } from '../lib/supabase';
 import {
+  AjusteInventario,
+  InputLineaAjuste,
   LineaTransferencia,
   MensajeChatter,
   Perfil,
@@ -79,8 +81,28 @@ export const inventarioService = {
   },
 
   async guardarProducto(payload: Partial<Producto>, id?: number) {
-    if (id) return supabase.from('productos').update(payload).eq('id', id);
-    return supabase.from('productos').insert([payload]);
+    const { perfil } = await this.obtenerSesionYPerfil();
+    let payloadSeguro: Partial<Producto> = { ...payload };
+
+    if (perfil?.rol !== 'admin') {
+      const {
+        costo: _costo,
+        precio_est33: _precio33,
+        precio_otros: _precioOtros,
+        precio_venta: _precioVenta,
+        stock_actual: _stockActual,
+        ...resto
+      } = payloadSeguro;
+      void _costo;
+      void _precio33;
+      void _precioOtros;
+      void _precioVenta;
+      void _stockActual;
+      payloadSeguro = resto;
+    }
+
+    if (id) return supabase.from('productos').update(payloadSeguro).eq('id', id);
+    return supabase.from('productos').insert([payloadSeguro]);
   },
 
   async eliminarProducto(id: number) {
@@ -233,6 +255,32 @@ export const inventarioService = {
       });
     }
 
+    const itemsAgrupados = Array.from(acumuladoPorProducto.entries()).map(
+      ([producto_id, info]) => ({
+        producto_id,
+        cantidad: info.cantidad,
+        costo_unitario: info.ultimoCosto,
+      })
+    );
+
+    // Intentar primero el RPC transaccional en PostgreSQL (permite validar entregas/recepciones a almacenistas con RLS estricto)
+    const { error: rpcError } = await supabase.rpc('aplicar_movimiento_stock_roal', {
+      p_tipo: tipo,
+      p_items: itemsAgrupados,
+    });
+
+    if (!rpcError) {
+      return { error: null };
+    }
+
+    const esRpcNoDisponible =
+      rpcError.code === 'PGRST202' ||
+      rpcError.message?.toLowerCase().includes('could not find the function');
+
+    if (!esRpcNoDisponible) {
+      return { error: rpcError };
+    }
+
     if (tipo === 'SALIDA') {
       for (const [productoId, info] of acumuladoPorProducto.entries()) {
         const prod = productosActuales.find((p) => p.id === productoId);
@@ -260,7 +308,10 @@ export const inventarioService = {
         payloadActualizar.costo = info.ultimoCosto;
       }
 
-      const { error } = await this.guardarProducto(payloadActualizar, prod.id);
+      const { error } = await supabase
+        .from('productos')
+        .update(payloadActualizar)
+        .eq('id', prod.id);
       if (error) return { error };
     }
     return { error: null };
@@ -304,6 +355,35 @@ export const inventarioService = {
       return [];
     }
     return data || [];
+  },
+
+  // === AJUSTES DE INVENTARIO (SOLO ADMIN) ===
+  async listarAjustesInventario(): Promise<{ data: AjusteInventario[]; error: string | null }> {
+    const { data, error } = await supabase
+      .from('ajustes_inventario')
+      .select('*, ajuste_inventario_lineas(*, productos(nombre, codigo_barras, unidad_medida))')
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (error) {
+      console.error('Error al listar ajustes de inventario:', error.message);
+      return { data: [], error: error.message };
+    }
+    return { data: (data as AjusteInventario[]) || [], error: null };
+  },
+
+  async registrarAjusteInventario(params: {
+    motivo: string;
+    notas: string;
+    firmaBase64: string;
+    lineas: InputLineaAjuste[];
+  }) {
+    return supabase.rpc('registrar_ajuste_inventario', {
+      p_motivo: params.motivo,
+      p_notas: params.notas,
+      p_firma_base64: params.firmaBase64,
+      p_lineas: params.lineas,
+    });
   },
 };
 

@@ -176,16 +176,16 @@ function PadFirma({
   };
 
   return (
-    <div className="border border-slate-300 rounded-xs p-3 bg-slate-50/70 space-y-2">
+    <div className="border border-neutral-200 rounded-2xl p-4 bg-[#F2F2F2]/50 space-y-2.5">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
+        <span className="text-[11px] font-bold uppercase tracking-wide text-[#0D0D0D]">
           {titulo}
         </span>
         {!disabled && (
           <button
             type="button"
             onClick={limpiar}
-            className="text-[11px] text-[#017E84] hover:underline font-medium"
+            className="text-[11px] text-[#BF8B2A] hover:text-[#0D0D0D] hover:underline font-semibold"
           >
             Limpiar firma
           </button>
@@ -203,7 +203,7 @@ function PadFirma({
         onTouchStart={iniciarTrazo}
         onTouchMove={moverTrazo}
         onTouchEnd={terminarTrazo}
-        className={`w-full h-28 bg-white border border-dashed border-slate-300 rounded-xs touch-none ${
+        className={`w-full h-28 bg-[#FEFEFE] border border-dashed border-neutral-300 rounded-xl touch-none ${
           disabled ? 'cursor-default opacity-90' : 'cursor-crosshair'
         }`}
       />
@@ -211,11 +211,11 @@ function PadFirma({
       <input
         type="text"
         disabled={disabled}
-        placeholder="Escribe el nombre de quien firma..."
+        placeholder="Escribe el nombre de quien firma…"
         value={nombre}
         onChange={(e) => onNombreChange(e.target.value)}
         onBlur={onNombreBlur}
-        className="w-full border-b border-slate-300 bg-transparent py-1 text-xs text-slate-800 focus:border-[#017E84] focus:outline-none"
+        className="w-full border border-neutral-200 rounded-xl bg-[#FEFEFE] px-3 py-1.5 text-xs text-[#0D0D0D] focus-visible:border-[#BF8B2A] focus-visible:outline-none"
       />
     </div>
   );
@@ -914,119 +914,119 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
   }, 0);
 
   return (
-    <div className="min-h-screen bg-[#f9fafb] text-[#374151] flex flex-col">
-      <div className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs print:hidden">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleNuevaDesdeFicha}
-            className="border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium px-2.5 py-1 rounded-xs"
-          >
-            Nuevo
-          </button>
-          <div>
-            <div className="flex items-center gap-1">
-              <button onClick={() => router.push('/')} className="text-[#017E84] hover:underline">
-                Resumen de inventario
-              </button>
-              <span className="text-slate-400">/</span>
+    <div className="min-h-screen bg-[#F2F2F2] text-[#0D0D0D] flex flex-col">
+      <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-4">
+        <div className="roal-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleNuevaDesdeFicha}
+              className="border border-neutral-200 bg-[#FEFEFE] hover:bg-[#F2F2F2] text-[#0D0D0D] font-semibold px-3 py-1.5 rounded-xl"
+            >
+              + Nuevo
+            </button>
+            <div>
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => router.push('/')}
+                  className="text-[#BF8B2A] hover:text-[#0D0D0D] font-semibold"
+                >
+                  Resumen de inventario
+                </button>
+                <span className="text-neutral-300">/</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    router.push(
+                      transferencia ? `/operaciones?tipo=${transferencia.tipo}` : '/operaciones'
+                    )
+                  }
+                  className="text-[#BF8B2A] hover:text-[#0D0D0D] font-semibold"
+                >
+                  {esEntrada ? 'Recepciones' : 'Órdenes de entrega'}
+                </button>
+              </div>
+              <div className="font-bold text-[#0D0D0D] text-base">
+                {transferencia?.folio || `Operación #${transferenciaId}`}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {esBorrador && (
               <button
-                onClick={() =>
-                  router.push(
-                    transferencia ? `/operaciones?tipo=${transferencia.tipo}` : '/operaciones'
-                  )
-                }
-                className="text-[#017E84] hover:underline"
+                type="button"
+                disabled={validando}
+                onClick={() => cambiarEstado('Disponible')}
+                className="roal-btn-primary px-4 py-2 cursor-pointer"
               >
-                {esEntrada ? 'Recepciones' : 'Órdenes de entrega'}
+                Marcar como por realizar
               </button>
-            </div>
-            <div className="font-semibold text-slate-800 text-sm">
-              {transferencia?.folio || `Operación #${transferenciaId}`}
-            </div>
+            )}
+
+            {esDisponible && (
+              <button
+                type="button"
+                disabled={!firmasCompletas || validando}
+                onClick={() => cambiarEstado('Hecho')}
+                title={
+                  firmasCompletas
+                    ? 'Validar y afectar inventario'
+                    : 'Debes capturar ambas firmas y nombres para poder validar'
+                }
+                className="roal-btn-primary px-4 py-2 cursor-pointer"
+              >
+                {validando ? 'Validando…' : 'Validar'}
+              </button>
+            )}
+
+            {!esSoloLectura && (
+              <button
+                type="button"
+                disabled={validando}
+                onClick={() => cambiarEstado('Cancelado')}
+                className="border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold px-3.5 py-2 rounded-xl"
+              >
+                Cancelar
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="border border-neutral-200 bg-[#FEFEFE] hover:bg-[#F2F2F2] px-3.5 py-2 rounded-xl font-medium"
+            >
+              🖨 Imprimir
+            </button>
           </div>
         </div>
 
-        <button
-          onClick={() => window.print()}
-          className="border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 rounded-xs text-xs font-medium"
-        >
-          🖨 Imprimir documento
-        </button>
-      </div>
-
-      <div className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="flex items-center gap-2">
-          {esBorrador && (
-            <button
-              disabled={validando}
-              onClick={() => cambiarEstado('Disponible')}
-              className="bg-[#714B67] hover:bg-[#5d3d54] text-white text-xs font-semibold px-3 py-1.5 rounded-xs"
-            >
-              Marcar como por realizar
-            </button>
-          )}
-
-          {esDisponible && (
-            <button
-              type="button"
-              disabled={!firmasCompletas || validando}
-              onClick={() => cambiarEstado('Hecho')}
-              title={
-                firmasCompletas
-                  ? 'Validar y afectar inventario'
-                  : 'Debes capturar ambas firmas y nombres para poder validar'
-              }
-              className={`text-xs font-semibold px-3 py-1.5 rounded-xs transition ${
-                firmasCompletas && !validando
-                  ? 'bg-[#714B67] hover:bg-[#5d3d54] text-white cursor-pointer'
-                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-              }`}
-            >
-              {validando ? 'Validando...' : 'Validar'}
-            </button>
-          )}
-
-          {!esSoloLectura && (
-            <button
-              disabled={validando}
-              onClick={() => cambiarEstado('Cancelado')}
-              className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-3 py-1.5 rounded-xs"
-            >
-              Cancelar
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center text-xs border border-slate-300 rounded-xs overflow-hidden bg-slate-50">
-          {(['Borrador', 'Disponible', 'Hecho'] as const).map((est, idx) => {
-            const activo = transferencia?.estado === est;
-            return (
-              <div
-                key={est}
-                className={`px-3 py-1 font-medium ${idx > 0 ? 'border-l border-slate-300' : ''} ${
-                  activo
-                    ? 'bg-white text-[#017E84] font-bold border-b-2 border-b-[#017E84]'
-                    : 'text-slate-400'
-                }`}
-              >
-                {est}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+          <div className="lg:col-span-2 print:col-span-3">
+            <div className="roal-card p-6 print:border-0 print:shadow-none">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                <div className="text-2xl font-bold text-[#0D0D0D]">
+                  {transferencia?.folio || `Operación #${transferenciaId}`}
+                </div>
+                <div className="flex items-center gap-1.5 bg-[#F2F2F2] p-1 rounded-xl text-xs">
+                  {(['Borrador', 'Disponible', 'Hecho'] as const).map((est) => {
+                    const activo = transferencia?.estado === est;
+                    return (
+                      <span
+                        key={est}
+                        className={`px-3 py-1 rounded-lg font-semibold ${
+                          activo
+                            ? 'bg-[#0D0D0D] text-[#F2CA50] shadow-xs'
+                            : 'text-neutral-400'
+                        }`}
+                      >
+                        {est}
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-3">
-        <div className="lg:col-span-2 p-4 print:col-span-3 print:p-0">
-          <div className="bg-white border border-slate-200 rounded-xs shadow-2xs p-6 print:border-0 print:shadow-none">
-            <div className="flex items-center justify-between mb-6">
-              <div className="text-2xl font-semibold text-slate-800">
-                {transferencia?.folio || `Operación #${transferenciaId}`}
-              </div>
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-xs bg-slate-100 text-slate-700">
-                {transferencia?.estado || 'Sincronizando...'}
-              </span>
-            </div>
 
             <div className="grid md:grid-cols-2 gap-x-10 gap-y-3 text-xs mb-6">
               <div className="space-y-3">
@@ -1054,16 +1054,16 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
 
                 {!esEntrada && (
                   <div className="grid grid-cols-3 items-center">
-                    <label className="font-semibold text-slate-700">Lista de precios</label>
+                    <label className="font-semibold text-[#0D0D0D]">Lista de precios</label>
                     <div className="col-span-2 flex items-center gap-1.5">
                       <button
                         type="button"
                         disabled={esSoloLectura}
                         onClick={() => handleCambiarTipoCliente('ESTACION_33')}
-                        className={`px-2.5 py-1 rounded-xs font-semibold text-[11px] border ${
+                        className={`px-3 py-1 rounded-xl font-semibold text-[11px] border transition-colors ${
                           (transferencia?.tipo_cliente || 'ESTACION_33') === 'ESTACION_33'
-                            ? 'bg-amber-600 text-white border-amber-600'
-                            : 'bg-white text-slate-600 border-slate-300'
+                            ? 'bg-[#0D0D0D] text-[#F2CA50] border-[#0D0D0D]'
+                            : 'bg-[#FEFEFE] text-neutral-600 border-neutral-200'
                         }`}
                       >
                         Estación 33
@@ -1072,10 +1072,10 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                         type="button"
                         disabled={esSoloLectura}
                         onClick={() => handleCambiarTipoCliente('EXTERNO')}
-                        className={`px-2.5 py-1 rounded-xs font-semibold text-[11px] border ${
+                        className={`px-3 py-1 rounded-xl font-semibold text-[11px] border transition-colors ${
                           transferencia?.tipo_cliente === 'EXTERNO'
-                            ? 'bg-[#017E84] text-white border-[#017E84]'
-                            : 'bg-white text-slate-600 border-slate-300'
+                            ? 'bg-[#0D0D0D] text-[#F2CA50] border-[#0D0D0D]'
+                            : 'bg-[#FEFEFE] text-neutral-600 border-neutral-200'
                         }`}
                       >
                         Cliente Normal
@@ -1117,7 +1117,7 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
               </div>
             </div>
 
-            <div className="border-b border-slate-200 flex text-xs print:hidden">
+            <div className="border-b border-neutral-200 flex gap-6 text-xs print:hidden mb-3">
               {(
                 [
                   { id: 'operaciones', label: 'Operaciones' },
@@ -1129,10 +1129,10 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`px-4 py-2 border-t border-x rounded-t-xs -mb-px ${
+                  className={`pb-2.5 font-semibold border-b-2 -mb-px transition-colors ${
                     tab === t.id
-                      ? 'bg-white border-slate-200 border-b-white font-semibold text-slate-800'
-                      : 'bg-slate-50 border-transparent text-slate-600'
+                      ? 'border-[#BF8B2A] text-[#0D0D0D]'
+                      : 'border-transparent text-neutral-400 hover:text-neutral-700'
                   }`}
                 >
                   {t.label}
@@ -1499,23 +1499,25 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
           </div>
         </div>
 
-        <div className="border-t lg:border-t-0 lg:border-l border-slate-200 bg-[#f9fafb] p-4 flex flex-col print:hidden">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
-            <div className="flex gap-1.5">
+            <div className="roal-card p-5 flex flex-col print:hidden">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-neutral-100">
+            <div className="flex gap-2">
               <button
+                type="button"
                 onClick={() => setModoChatter(modoChatter === 'mensaje' ? 'ninguno' : 'mensaje')}
-                className="bg-[#714B67] hover:bg-[#5d3d54] text-white text-xs font-medium px-3 py-1.5 rounded-xs"
+                className="roal-btn-primary text-xs px-3 py-1.5 cursor-pointer"
               >
                 Enviar mensaje
               </button>
               <button
+                type="button"
                 onClick={() => setModoChatter(modoChatter === 'nota' ? 'ninguno' : 'nota')}
-                className="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-medium px-3 py-1.5 rounded-xs"
+                className="border border-neutral-200 bg-[#F2F2F2] hover:bg-neutral-200 text-[#0D0D0D] text-xs font-semibold px-3 py-1.5 rounded-xl"
               >
-                Registrar una nota
+                Nota interna
               </button>
             </div>
-            <span className="text-xs font-semibold text-[#017E84]">Siguiendo</span>
+            <span className="text-[11px] font-semibold text-[#BF8B2A]">Siguiendo</span>
           </div>
 
           {modoChatter !== 'ninguno' && (
@@ -1524,17 +1526,17 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                 rows={2}
                 autoFocus
                 placeholder={
-                  modoChatter === 'nota' ? 'Escribir nota interna...' : 'Enviar mensaje...'
+                  modoChatter === 'nota' ? 'Escribir nota interna…' : 'Enviar mensaje…'
                 }
                 value={textoChatter}
                 onChange={(e) => setTextoChatter(e.target.value)}
-                className={`w-full border rounded-xs p-2 text-xs ${
-                  modoChatter === 'nota' ? 'bg-amber-50 border-amber-200' : 'bg-white'
+                className={`w-full border border-neutral-200 rounded-xl p-2.5 text-xs focus-visible:border-[#BF8B2A] focus-visible:outline-none ${
+                  modoChatter === 'nota' ? 'bg-[#F2CA50]/15' : 'bg-[#FEFEFE]'
                 }`}
               />
               <button
                 type="submit"
-                className="bg-[#714B67] text-white text-xs px-3 py-1 rounded-xs font-medium"
+                className="roal-btn-primary text-xs px-3.5 py-1.5 cursor-pointer"
               >
                 {modoChatter === 'nota' ? 'Registrar' : 'Enviar'}
               </button>
@@ -1547,13 +1549,13 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
             ) : (
               mensajes.map((m) => (
               <div key={m.id} className="flex items-start gap-2.5 text-xs">
-                <div className="w-7 h-7 rounded-xs bg-[#8e8d40] text-white font-bold flex items-center justify-center shrink-0 uppercase">
+                <div className="w-7 h-7 rounded-full bg-[#0D0D0D] text-[#F2CA50] font-bold flex items-center justify-center shrink-0 uppercase">
                   {m.autor[0]}
                 </div>
                 <div className="flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-800">{m.autor}</span>
-                    <span className="text-[11px] text-slate-400">
+                    <span className="font-bold text-[#0D0D0D]">{m.autor}</span>
+                    <span className="text-[11px] text-neutral-400 tabular-nums">
                       {new Date(m.created_at).toLocaleTimeString('es-MX', {
                         hour: '2-digit',
                         minute: '2-digit',
@@ -1561,9 +1563,9 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                     </span>
                   </div>
                   <div
-                    className={`mt-0.5 text-slate-700 ${
+                    className={`mt-1 text-neutral-700 ${
                       m.es_nota_interna
-                        ? 'bg-amber-50/80 p-1.5 rounded-xs border border-amber-100'
+                        ? 'bg-[#F2CA50]/20 p-2 rounded-xl border border-[#BF8B2A]/30'
                         : ''
                     }`}
                   >
@@ -1575,6 +1577,7 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
             )}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

@@ -1,8 +1,12 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f2f2f2;
+  --surface: #fefefe;
+  --foreground: #0d0d0d;
+  --accent-gold: #f2ca50;
+  --accent-bronze: #bf8b2a;
+  color-scheme: light;
 }
 
 @theme inline {
@@ -12,15 +16,90 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Superficie base estilo SaaS moderno */
+.roal-card {
+  background-color: #fefefe;
+  border: 1px solid rgba(13, 13, 13, 0.07);
+  border-radius: 1rem;
+  box-shadow: 0 4px 20px -6px rgba(13, 13, 13, 0.06);
+}
+
+.roal-btn-primary {
+  background: linear-gradient(135deg, #f2ca50 0%, #bf8b2a 100%);
+  color: #0d0d0d;
+  font-weight: 700;
+  border-radius: 0.75rem;
+  box-shadow: 0 4px 12px -2px rgba(191, 139, 42, 0.35);
+  transition: filter 150ms ease, transform 150ms ease;
+}
+
+.roal-btn-primary:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.roal-btn-primary:disabled {
+  background: #e5e5e5;
+  color: #a3a3a3;
+  box-shadow: none;
+}
+
+/* Touch & interaction: evita retraso de doble tap en dispositivos táctiles */
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+/* Foco visible consistente para navegación con teclado */
+button:focus-visible,
+a:focus-visible,
+[tabindex="0"]:focus-visible {
+  outline: 2px solid #bf8b2a;
+  outline-offset: 2px;
+}
+
+/* Select nativo siempre legible */
+select {
+  background-color: #fefefe;
+  color: #0d0d0d;
+}
+
+/* Scrollbar sutil acorde a la paleta ROAL */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(191, 139, 42, 0.45);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(191, 139, 42, 0.75);
+}
+
+/* Respetar prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

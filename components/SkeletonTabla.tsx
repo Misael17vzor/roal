@@ -16,8 +16,8 @@ export function SkeletonFilasTabla({
           {Array.from({ length: columnas }).map((__, colIdx) => {
             const ancho = ANCHOS_CELDA[(filaIdx + colIdx) % ANCHOS_CELDA.length];
             return (
-              <td key={`skel-cell-${filaIdx}-${colIdx}`} className="py-2.5 px-3">
-                <div className={`h-3.5 ${ancho} max-w-full bg-slate-200 rounded-xs`} />
+              <td key={`skel-cell-${filaIdx}-${colIdx}`} className="py-3.5 px-4">
+                <div className={`h-3.5 ${ancho} max-w-full bg-neutral-200/80 rounded-md`} />
               </td>
             );
           })}
@@ -29,17 +29,17 @@ export function SkeletonFilasTabla({
 
 export function SkeletonListaCompacta({ filas = 5 }: { filas?: number }) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       {Array.from({ length: filas }).map((_, idx) => (
         <div
           key={`skel-list-${idx}`}
-          className="border border-slate-100 rounded-xs px-2.5 py-2.5 animate-pulse space-y-1.5"
+          className="border border-neutral-100 bg-[#FEFEFE] rounded-xl px-3.5 py-3 animate-pulse space-y-2"
         >
           <div className="flex items-center justify-between gap-2">
-            <div className="h-3.5 w-36 bg-slate-200 rounded-xs" />
-            <div className="h-4 w-16 bg-slate-200 rounded-xs" />
+            <div className="h-3.5 w-36 bg-neutral-200/80 rounded-md" />
+            <div className="h-4 w-16 bg-neutral-200/80 rounded-full" />
           </div>
-          <div className="h-2.5 w-28 bg-slate-100 rounded-xs" />
+          <div className="h-2.5 w-28 bg-neutral-100 rounded-md" />
         </div>
       ))}
     </div>

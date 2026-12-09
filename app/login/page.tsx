@@ -9,7 +9,8 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
 
-  const ejecutarLogin = async () => {
+  const ejecutarLogin = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (cargando) return;
     if (!form.email.trim() || !form.password) {
       setError('Ingresa tu correo y contraseña.');
@@ -45,7 +46,6 @@ export default function LoginPage() {
         }
       }
 
-      // Esperar 150ms a que localStorage guarde el token antes de entrar
       setTimeout(() => {
         window.location.href = '/';
       }, 150);
@@ -57,87 +57,110 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#f0f2f5] p-4">
-      <div className="bg-white w-full max-w-sm rounded-lg shadow-md border border-slate-200 p-8 space-y-5">
-        <div className="flex flex-col items-center">
-          <div className="w-11 h-11 rounded-lg bg-[#714B67] flex items-center justify-center text-white font-bold text-xl mb-3">
-          ROAL
+    <div className="min-h-screen flex items-center justify-center bg-[#F2F2F2] p-4">
+      <div className="roal-card w-full max-w-sm p-8 space-y-6">
+        <div className="flex flex-col items-center text-center">
+          <div className="w-12 h-12 rounded-2xl bg-[#0D0D0D] text-[#F2CA50] flex items-center justify-center font-extrabold text-lg shadow-sm mb-3">
+            GR
           </div>
-          <h1 className="text-xl font-bold text-slate-800">ROAL</h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <h1 className="text-xl font-bold text-[#0D0D0D] tracking-tight text-balance">ROAL</h1>
+          <p className="text-xs text-neutral-500 mt-1">
             {modoRegistro ? 'Crear cuenta de usuario' : 'Inicia sesión para continuar'}
           </p>
         </div>
 
-        <div
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              ejecutarLogin();
-            }
-          }}
-          className="space-y-4"
-        >
+        <form onSubmit={ejecutarLogin} className="space-y-4">
           {error && (
-            <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-2.5 rounded">
+            <div
+              role="alert"
+              aria-live="polite"
+              className="bg-rose-50 border border-rose-200 text-rose-700 text-xs p-3 rounded-xl"
+            >
               {error}
             </div>
           )}
 
           {modoRegistro && (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Nombre</label>
+              <label
+                htmlFor="login-nombre"
+                className="block text-xs font-semibold text-[#0D0D0D] mb-1.5"
+              >
+                Nombre
+              </label>
               <input
+                id="login-nombre"
+                name="name"
                 type="text"
+                autoComplete="name"
+                placeholder="Ej. Estación 33 Centro…"
                 value={form.nombre}
                 onChange={(e) => setForm({ ...form, nombre: e.target.value })}
-                className="w-full border border-slate-300 rounded px-3 py-2 text-sm"
+                className="w-full border border-neutral-200 bg-[#FEFEFE] rounded-xl px-3.5 py-2.5 text-sm text-[#0D0D0D] focus-visible:outline-none focus-visible:border-[#BF8B2A] focus-visible:ring-2 focus-visible:ring-[#F2CA50]/40"
               />
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Correo</label>
+            <label
+              htmlFor="login-email"
+              className="block text-xs font-semibold text-[#0D0D0D] mb-1.5"
+            >
+              Correo
+            </label>
             <input
+              id="login-email"
+              name="email"
               type="email"
+              autoComplete="email"
+              spellCheck={false}
+              placeholder="usuario@roal.com…"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
-              className="w-full border border-slate-300 rounded px-3 py-2 text-sm"
+              className="w-full border border-neutral-200 bg-[#FEFEFE] rounded-xl px-3.5 py-2.5 text-sm text-[#0D0D0D] focus-visible:outline-none focus-visible:border-[#BF8B2A] focus-visible:ring-2 focus-visible:ring-[#F2CA50]/40"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Contraseña</label>
+            <label
+              htmlFor="login-password"
+              className="block text-xs font-semibold text-[#0D0D0D] mb-1.5"
+            >
+              Contraseña
+            </label>
             <input
+              id="login-password"
+              name="password"
               type="password"
+              autoComplete={modoRegistro ? 'new-password' : 'current-password'}
+              placeholder="••••••"
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
-              className="w-full border border-slate-300 rounded px-3 py-2 text-sm"
+              className="w-full border border-neutral-200 bg-[#FEFEFE] rounded-xl px-3.5 py-2.5 text-sm text-[#0D0D0D] focus-visible:outline-none focus-visible:border-[#BF8B2A] focus-visible:ring-2 focus-visible:ring-[#F2CA50]/40"
             />
           </div>
 
           <button
-            type="button"
-            onClick={ejecutarLogin}
+            type="submit"
             disabled={cargando}
-            className="w-full bg-[#714B67] hover:bg-[#5d3d54] text-white font-semibold py-2 rounded text-sm disabled:opacity-60"
+            className="roal-btn-primary w-full py-2.5 text-sm cursor-pointer disabled:opacity-60"
           >
-            {cargando ? 'Conectando...' : modoRegistro ? 'Registrarme' : 'Iniciar sesión'}
+            {cargando ? 'Conectando…' : modoRegistro ? 'Registrarme' : 'Iniciar sesión'}
           </button>
 
-          <div className="text-center">
+          <div className="text-center pt-1">
             <button
               type="button"
               onClick={() => {
                 setModoRegistro(!modoRegistro);
                 setError('');
               }}
-              className="text-xs text-[#017E84] hover:underline font-medium"
+              className="text-xs text-[#BF8B2A] hover:text-[#0D0D0D] hover:underline font-semibold transition-colors"
             >
               {modoRegistro ? 'Ya tengo cuenta' : 'Registrar nuevo usuario'}
             </button>
           </div>
-        </div>
+        </form>
       </div>
     </div>
   );

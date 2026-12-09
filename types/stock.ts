@@ -92,3 +92,35 @@ export interface HistorialPrecio {
     categoria?: string;
   };
 }
+
+export interface InputLineaAjuste {
+  producto_id: number;
+  stock_contado: number;
+}
+
+export interface AjusteInventarioLinea {
+  id: number;
+  ajuste_id: number;
+  producto_id: number;
+  stock_teorico: number;
+  stock_contado: number;
+  diferencia: number;
+  productos?: {
+    nombre: string;
+    codigo_barras: string;
+    unidad_medida: string;
+  };
+}
+
+export interface AjusteInventario {
+  id: number;
+  folio: string;
+  motivo: string;
+  notas: string;
+  usuario_id?: string;
+  usuario_nombre: string;
+  usuario_email: string;
+  firma_base64: string;
+  created_at: string;
+  ajuste_inventario_lineas?: AjusteInventarioLinea[];
+}

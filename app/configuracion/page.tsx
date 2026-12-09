@@ -323,44 +323,48 @@ function ConfiguracionUsuariosContenido() {
             className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs"
           >
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="cfg-nombre" className="block font-semibold text-slate-700 mb-1">
                 Nombre completo / Sucursal *
               </label>
               <input
+                id="cfg-nombre"
                 type="text"
                 required
                 autoComplete="off"
-                placeholder="Ej. Estación 33 Pino Suárez"
+                placeholder="Ej. Estación 33 Pino Suárez…"
                 value={form.nombre}
                 onChange={(e) => setForm({ ...form, nombre: e.target.value })}
-                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 focus:border-[#017E84] focus:outline-none"
+                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 focus-visible:border-[#017E84] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#017E84]"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="cfg-usuario" className="block font-semibold text-slate-700 mb-1">
                 Usuario (Alias) *
               </label>
               <input
+                id="cfg-usuario"
                 type="text"
                 required
                 name="alias_usuario_roal"
                 autoComplete="off"
-                placeholder="Ej. est33_pinosuarez"
+                spellCheck={false}
+                placeholder="Ej. est33_pinosuarez…"
                 value={form.usuario}
                 onChange={(e) => setForm({ ...form, usuario: e.target.value })}
-                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 font-mono focus:border-[#017E84] focus:outline-none"
+                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 font-mono focus-visible:border-[#017E84] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#017E84]"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="cfg-rol" className="block font-semibold text-slate-700 mb-1">
                 Tipo de usuario / Permisos *
               </label>
               <select
+                id="cfg-rol"
                 value={form.rol}
                 onChange={(e) => setForm({ ...form, rol: e.target.value as RolUsuario })}
-                className="w-full border border-slate-300 rounded-xs px-2.5 py-1.5 bg-white font-semibold text-slate-800 focus:border-[#017E84] focus:outline-none"
+                className="w-full border border-slate-300 rounded-xs px-2.5 py-1.5 bg-white font-semibold text-slate-800 focus-visible:border-[#017E84] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#017E84]"
               >
                 <option value="estacion33">Estación 33 (Tarifa Est. 33 - Solo pedidos)</option>
                 <option value="comprador">Comprador normal (Tarifa estándar - Solo pedidos)</option>
@@ -370,41 +374,46 @@ function ConfiguracionUsuariosContenido() {
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="cfg-email" className="block font-semibold text-slate-700 mb-1">
                 Correo electrónico (para iniciar sesión) *
               </label>
               <input
+                id="cfg-email"
                 type="email"
                 required
                 name="correo_usuario_roal"
                 autoComplete="off"
-                placeholder="sucursal@estacion33.com"
+                spellCheck={false}
+                placeholder="sucursal@estacion33.com…"
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
-                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 focus:border-[#017E84] focus:outline-none"
+                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 focus-visible:border-[#017E84] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#017E84]"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="cfg-telefono" className="block font-semibold text-slate-700 mb-1">
                 Teléfono WhatsApp (10 dígitos) *
               </label>
               <input
+                id="cfg-telefono"
                 type="tel"
+                inputMode="tel"
                 required
                 autoComplete="off"
                 placeholder="6181234567"
                 value={form.telefono}
                 onChange={(e) => setForm({ ...form, telefono: e.target.value })}
-                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 focus:border-[#017E84] focus:outline-none"
+                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 focus-visible:border-[#017E84] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#017E84]"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label htmlFor="cfg-password" className="block font-semibold text-slate-700 mb-1">
                 {editandoId ? 'Nueva contraseña (opcional)' : 'Contraseña *'}
               </label>
               <input
+                id="cfg-password"
                 type="password"
                 required={!editandoId}
                 autoComplete="new-password"
@@ -413,7 +422,7 @@ function ConfiguracionUsuariosContenido() {
                 }
                 value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
-                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 focus:border-[#017E84] focus:outline-none"
+                className="w-full border border-slate-300 bg-white rounded-xs px-2.5 py-1.5 focus-visible:border-[#017E84] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#017E84]"
               />
             </div>
 
@@ -443,7 +452,7 @@ function ConfiguracionUsuariosContenido() {
                   }`}
                 >
                   {guardando
-                    ? 'Guardando...'
+                    ? 'Guardando…'
                     : editandoId
                     ? 'Guardar cambios'
                     : '+ Crear usuario'}
@@ -479,7 +488,7 @@ function ConfiguracionUsuariosContenido() {
                 onClick={confirmarEliminacion}
                 className="bg-red-600 hover:bg-red-700 text-white font-semibold px-3.5 py-1.5 rounded-xs disabled:opacity-60"
               >
-                {eliminando ? 'Eliminando...' : 'Sí, eliminar usuario'}
+                {eliminando ? 'Eliminando…' : 'Sí, eliminar usuario'}
               </button>
             </div>
           </div>
@@ -545,10 +554,11 @@ function ConfiguracionUsuariosContenido() {
                             e.stopPropagation();
                             setUsuarioAEliminar(u);
                           }}
+                          aria-label={`Eliminar a ${u.nombre}`}
                           title={`Eliminar a ${u.nombre}`}
-                          className="text-slate-400 hover:text-red-600 p-1 rounded transition"
+                          className="text-slate-400 hover:text-red-600 p-1 rounded transition-colors"
                         >
-                          🗑
+                          <span aria-hidden="true">🗑</span>
                         </button>
                       )}
                     </td>
