@@ -1,13 +1,30 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { obtenerToken } from '@/lib/apiClient';
 import { inventarioService } from '@/services/stockService';
 
 export default function LoginPage() {
+  const router = useRouter();
   const [modoRegistro, setModoRegistro] = useState(false);
   const [form, setForm] = useState({ email: '', password: '', nombre: '' });
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
+
+  useEffect(() => {
+    if (!obtenerToken()) return;
+    let cancelado = false;
+    inventarioService.obtenerSesionYPerfil().then(({ perfil }) => {
+      if (cancelado || !perfil) return;
+      const destino =
+        perfil.rol === 'estacion33' || perfil.rol === 'comprador' ? '/pedidos' : '/';
+      router.replace(destino);
+    });
+    return () => {
+      cancelado = true;
+    };
+  }, [router]);
 
   const ejecutarLogin = async (e?: React.FormEvent) => {
     e?.preventDefault();

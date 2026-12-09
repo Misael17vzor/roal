@@ -30,16 +30,19 @@ function NavbarContenido() {
 
   const navMenusRef = useRef<HTMLDivElement | null>(null);
 
+  const enLogin = pathname === '/login' || pathname.startsWith('/login/');
+
   useEffect(() => {
     return suscribirCargaGlobal(setCargandoGlobal);
   }, []);
 
   useEffect(() => {
+    if (enLogin) return;
     inventarioService.obtenerSesionYPerfil().then(({ perfil: p }) => {
       setPerfil(p);
       if (p) guardarCache('perfil_actual', p);
     });
-  }, [pathname]);
+  }, [enLogin, pathname]);
 
   useEffect(() => {
     const manejarClickFuera = (e: MouseEvent) => {
@@ -66,7 +69,7 @@ function NavbarContenido() {
     return () => clearTimeout(t);
   }, [pathname, tipoQuery]);
 
-  if (pathname === '/login') return null;
+  if (enLogin) return null;
 
   const handleSalir = async () => {
     invalidarCache(
@@ -234,7 +237,7 @@ function NavbarContenido() {
                   <Link
                     href="/reportes"
                     className={`block px-4 py-2.5 transition-colors ${
-                      pathname === '/reportes'
+                      pathname === '/reportes' || pathname === '/reportes/'
                         ? 'bg-[#F2CA50]/20 text-[#0D0D0D] font-semibold'
                         : 'text-neutral-700 hover:bg-[#F2F2F2]'
                     }`}
@@ -249,7 +252,7 @@ function NavbarContenido() {
                     <Link
                       href="/reportes/precios"
                       className={`block px-4 py-2.5 border-t border-neutral-100 transition-colors ${
-                        pathname === '/reportes/precios'
+                        pathname === '/reportes/precios' || pathname === '/reportes/precios/'
                           ? 'bg-[#F2CA50]/20 text-[#0D0D0D] font-semibold'
                           : 'text-neutral-700 hover:bg-[#F2F2F2]'
                       }`}

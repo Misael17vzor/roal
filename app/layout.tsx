@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import GuardiaSesion from "@/components/GuardiaSesion";
 import NavbarROAL from "@/components/Navbar";
 
 const geistSans = Geist({
@@ -32,10 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         >
           Saltar al contenido principal
         </a>
-        <NavbarROAL />
-        <main id="contenido-principal" className="flex-1 flex flex-col">
-          {children}
-        </main>
+        <GuardiaSesion navbar={<NavbarROAL />}>{children}</GuardiaSesion>
       </body>
     </html>
   );
