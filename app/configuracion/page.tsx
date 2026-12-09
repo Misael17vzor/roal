@@ -9,6 +9,7 @@ import {
   obtenerCache,
 } from '../../lib/cache';
 import type { RespuestaNotificacionWA } from '../../lib/whatsapp';
+import { supabase } from '../../lib/supabase';
 import { SkeletonFilasTabla } from '../../components/SkeletonTabla';
 import { inventarioService } from '../../services/stockService';
 import { Perfil, RolUsuario } from '../../types/stock';
@@ -182,10 +183,16 @@ function ConfiguracionUsuariosContenido() {
     iniciarCargaGlobal();
 
     try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
       const esEdicion = Boolean(editandoId);
       const res = await fetch('/api/admin/usuarios', {
         method: esEdicion ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify(esEdicion ? { id: editandoId, ...form } : form),
       });
       const data = await res.json();
@@ -225,8 +232,12 @@ function ConfiguracionUsuariosContenido() {
     iniciarCargaGlobal();
 
     try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
       const res = await fetch(`/api/admin/usuarios?id=${encodeURIComponent(usuarioAEliminar.id)}`, {
         method: 'DELETE',
+        headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : undefined,
       });
       const data = await res.json();
 

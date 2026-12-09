@@ -79,10 +79,11 @@ function NavbarContenido() {
       'movimientos_reporte',
       'historial_precios',
       'productos',
-      'ajustes'
+      'ajustes',
+      'whatsapp_estado'
     );
-    await supabase.auth.signOut();
-    router.push('/login');
+    await supabase.auth.signOut({ scope: 'local' });
+    router.replace('/login');
   };
 
   const rol = perfil?.rol;

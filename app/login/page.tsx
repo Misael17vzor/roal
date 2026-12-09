@@ -1,24 +1,26 @@
 'use client';
 
-import { useState } from 'react';
-import {
-  esRutaRedireccionSegura,
-  obtenerRutaInicioPorRol,
-  puedeAccederRuta,
-} from '@/components/AuthGuard';
+import { useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { RolUsuario } from '@/types/stock';
 
 export default function LoginPage() {
   const [modoRegistro, setModoRegistro] = useState(false);
-  const [form, setForm] = useState({ email: '', password: '', nombre: '' });
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
+
+  const nombreRef = useRef<HTMLInputElement | null>(null);
+  const emailRef = useRef<HTMLInputElement | null>(null);
+  const passwordRef = useRef<HTMLInputElement | null>(null);
 
   const ejecutarLogin = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (cargando) return;
-    if (!form.email.trim() || !form.password) {
+
+    const emailFinal = (emailRef.current?.value ?? '').trim();
+    const passwordFinal = passwordRef.current?.value ?? '';
+    const nombreFinal = (nombreRef.current?.value ?? '').trim();
+
+    if (!emailFinal || !passwordFinal) {
       setError('Ingresa tu correo y contraseña.');
       return;
     }
@@ -27,23 +29,24 @@ export default function LoginPage() {
     setCargando(true);
 
     try {
-      let userId: string | undefined;
-
       if (modoRegistro) {
         const { data: regData, error: errReg } = await supabase.auth.signUp({
-          email: form.email.trim(),
-          password: form.password,
-          options: { data: { nombre: form.nombre.trim() } },
+          email: emailFinal,
+          password: passwordFinal,
+          options: { data: { nombre: nombreFinal } },
         });
         if (errReg) {
           setError(errReg.message);
           return;
         }
-        userId = regData.user?.id;
+        if (!regData.session) {
+          setError('Cuenta creada. Revisa tu correo para confirmar e iniciar sesión.');
+          return;
+        }
       } else {
         const { data, error: errLogin } = await supabase.auth.signInWithPassword({
-          email: form.email.trim(),
-          password: form.password,
+          email: emailFinal,
+          password: passwordFinal,
         });
         if (errLogin) {
           setError(`Error: ${errLogin.message}`);
@@ -53,31 +56,8 @@ export default function LoginPage() {
           setError('No se pudo crear la sesión en este navegador.');
           return;
         }
-        userId = data.user?.id;
       }
-
-      let destino = '/';
-      if (userId) {
-        const { data: perfilData } = await supabase
-          .from('perfiles')
-          .select('rol')
-          .eq('id', userId)
-          .single();
-        const rol = (perfilData?.rol as RolUsuario | undefined) ?? null;
-        const params = new URLSearchParams(window.location.search);
-        const redirectParam = params.get('redirect');
-        const rutaSoloPath = redirectParam ? redirectParam.split('?')[0] : '';
-
-        if (rol && esRutaRedireccionSegura(redirectParam) && puedeAccederRuta(rutaSoloPath, rol)) {
-          destino = redirectParam;
-        } else {
-          destino = obtenerRutaInicioPorRol(rol);
-        }
-      }
-
-      setTimeout(() => {
-        window.location.href = destino;
-      }, 150);
+      // AuthGuard escucha onAuthStateChange('SIGNED_IN') y realiza la redirección única según el rol.
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Error de conexión con Supabase.');
     } finally {
@@ -118,13 +98,13 @@ export default function LoginPage() {
                 Nombre
               </label>
               <input
+                ref={nombreRef}
                 id="login-nombre"
                 name="name"
                 type="text"
                 autoComplete="name"
                 placeholder="Ej. Estación 33 Centro…"
-                value={form.nombre}
-                onChange={(e) => setForm({ ...form, nombre: e.target.value })}
+                defaultValue=""
                 className="w-full border border-neutral-200 bg-[#FEFEFE] rounded-xl px-3.5 py-2.5 text-sm text-[#0D0D0D] focus-visible:outline-none focus-visible:border-[#BF8B2A] focus-visible:ring-2 focus-visible:ring-[#F2CA50]/40"
               />
             </div>
@@ -138,14 +118,14 @@ export default function LoginPage() {
               Correo
             </label>
             <input
+              ref={emailRef}
               id="login-email"
               name="email"
               type="email"
               autoComplete="email"
               spellCheck={false}
               placeholder="usuario@roal.com…"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              defaultValue=""
               className="w-full border border-neutral-200 bg-[#FEFEFE] rounded-xl px-3.5 py-2.5 text-sm text-[#0D0D0D] focus-visible:outline-none focus-visible:border-[#BF8B2A] focus-visible:ring-2 focus-visible:ring-[#F2CA50]/40"
             />
           </div>
@@ -158,13 +138,13 @@ export default function LoginPage() {
               Contraseña
             </label>
             <input
+              ref={passwordRef}
               id="login-password"
               name="password"
               type="password"
               autoComplete={modoRegistro ? 'new-password' : 'current-password'}
               placeholder="••••••"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              defaultValue=""
               className="w-full border border-neutral-200 bg-[#FEFEFE] rounded-xl px-3.5 py-2.5 text-sm text-[#0D0D0D] focus-visible:outline-none focus-visible:border-[#BF8B2A] focus-visible:ring-2 focus-visible:ring-[#F2CA50]/40"
             />
           </div>

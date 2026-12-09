@@ -47,6 +47,10 @@ export function obtenerRutaInicioPorRol(rol?: RolUsuario | null): string {
 }
 
 export function puedeAccederRuta(pathname: string, rol: RolUsuario): boolean {
+  if (pathname === '/') {
+    return rol === 'admin' || rol === 'almacenista';
+  }
+
   if (RUTAS_SOLO_ADMIN.some((ruta) => coincideRuta(pathname, ruta))) {
     return rol === 'admin';
   }
@@ -91,58 +95,77 @@ function AuthGuardContenido({ children }: { children: ReactNode }) {
     setEstado('no_autenticado');
   }, []);
 
-  const verificarSesion = useCallback(async () => {
-    try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+  const verificarSesion = useCallback(
+    async (estaActivo: () => boolean = () => true) => {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
 
-      if (!session?.user) {
-        limpiarSesionLocal();
-        return;
-      }
+        if (!estaActivo()) return;
 
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser();
+        if (!session?.user) {
+          limpiarSesionLocal();
+          return;
+        }
 
-      if (userError || !user) {
-        await supabase.auth.signOut().catch(() => undefined);
-        limpiarSesionLocal();
-        return;
-      }
+        const [
+          {
+            data: { user },
+            error: userError,
+          },
+          { data: perfilData, error: perfilError },
+        ] = await Promise.all([
+          supabase.auth.getUser(),
+          supabase.from('perfiles').select('*').eq('id', session.user.id).single(),
+        ]);
 
-      const { data: perfilData, error: perfilError } = await supabase
-        .from('perfiles')
-        .select('*')
-        .eq('id', user.id)
-        .single();
+        if (!estaActivo()) return;
 
-      if (perfilError || !perfilData) {
-        invalidarCache(...CLAVES_CACHE_SESION);
-        setPerfil(null);
-        setSinPerfil(true);
+        const esErrorAuthExplicito =
+          userError?.status === 401 ||
+          userError?.status === 403 ||
+          userError?.name === 'AuthSessionMissingError' ||
+          (!userError && !user);
+
+        if (esErrorAuthExplicito) {
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+          if (!estaActivo()) return;
+          limpiarSesionLocal();
+          return;
+        }
+
+        if (perfilError || !perfilData) {
+          if (perfilError?.message?.toLowerCase().includes('fetch')) {
+            return;
+          }
+          invalidarCache(...CLAVES_CACHE_SESION);
+          setPerfil(null);
+          setSinPerfil(true);
+          setEstado('autenticado');
+          return;
+        }
+
+        const perfilTipado = perfilData as Perfil;
+        guardarCache('perfil_actual', perfilTipado);
+        setPerfil(perfilTipado);
+        setSinPerfil(false);
         setEstado('autenticado');
-        return;
+      } catch {
+        // Ignorar errores transitorios si el componente se desmontó
       }
-
-      const perfilTipado = perfilData as Perfil;
-      guardarCache('perfil_actual', perfilTipado);
-      setPerfil(perfilTipado);
-      setSinPerfil(false);
-      setEstado('autenticado');
-    } catch {
-      limpiarSesionLocal();
-    }
-  }, [limpiarSesionLocal]);
+    },
+    [limpiarSesionLocal]
+  );
 
   useEffect(() => {
     let activo = true;
+    const estaActivo = () => activo;
 
     const iniciar = async () => {
+      await Promise.resolve();
       if (!activo) return;
-      await verificarSesion();
+      await verificarSesion(estaActivo);
     };
 
     void iniciar();
@@ -152,13 +175,18 @@ function AuthGuardContenido({ children }: { children: ReactNode }) {
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (!activo) return;
 
-      if (event === 'SIGNED_OUT' || !session?.user) {
+      if (event === 'SIGNED_OUT') {
+        limpiarSesionLocal();
+        return;
+      }
+
+      if (!session?.user && event !== 'INITIAL_SESSION') {
         limpiarSesionLocal();
         return;
       }
 
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        void verificarSesion();
+        void verificarSesion(estaActivo);
       }
     });
 
@@ -192,6 +220,16 @@ function AuthGuardContenido({ children }: { children: ReactNode }) {
           : obtenerRutaInicioPorRol(perfil.rol);
 
       router.replace(destino);
+      return;
+    }
+
+    if (
+      estado === 'autenticado' &&
+      perfil &&
+      !rutaEsPublica &&
+      !puedeAccederRuta(pathname, perfil.rol)
+    ) {
+      router.replace(obtenerRutaInicioPorRol(perfil.rol));
     }
   }, [estado, perfil, pathname, rutaEsPublica, router]);
 
@@ -245,24 +283,7 @@ function AuthGuardContenido({ children }: { children: ReactNode }) {
   }
 
   if (!puedeAccederRuta(pathname, perfil.rol)) {
-    const destinoSeguro = obtenerRutaInicioPorRol(perfil.rol);
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F2F2F2] p-4">
-        <div className="roal-card max-w-md w-full p-6 space-y-3 text-xs">
-          <div className="font-bold text-rose-600 text-sm">Acceso restringido</div>
-          <p className="text-neutral-600">
-            Tu rol actual no tiene permisos para acceder a esta sección.
-          </p>
-          <button
-            type="button"
-            onClick={() => router.replace(destinoSeguro)}
-            className="roal-btn-primary px-4 py-2 cursor-pointer"
-          >
-            {destinoSeguro === '/pedidos' ? 'Ir a Levantar Pedido' : 'Ir al Inicio'}
-          </button>
-        </div>
-      </div>
-    );
+    return <PantallaEstadoAuth texto="Redirigiendo…" />;
   }
 
   return <>{children}</>;

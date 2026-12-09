@@ -11,9 +11,60 @@ function getSupabaseAdmin() {
   });
 }
 
+async function verificarAdmin(request: Request) {
+  const authHeader = request.headers.get('authorization') || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim();
+
+  if (!token) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: 'No autenticado. Se requiere token de administrador.' },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const supabaseAdmin = getSupabaseAdmin();
+  const {
+    data: { user },
+    error: userError,
+  } = await supabaseAdmin.auth.getUser(token);
+
+  if (userError || !user) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: 'Sesión inválida o expirada.' },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const { data: perfil, error: perfilError } = await supabaseAdmin
+    .from('perfiles')
+    .select('rol')
+    .eq('id', user.id)
+    .single();
+
+  if (perfilError || perfil?.rol !== 'admin') {
+    return {
+      errorResponse: NextResponse.json(
+        { error: 'Acceso denegado. Solo administradores pueden gestionar usuarios.' },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { supabaseAdmin, adminUser: user };
+}
+
 // ALTA DE USUARIO NUEVO
 export async function POST(request: Request) {
   try {
+    const auth = await verificarAdmin(request);
+    if ('errorResponse' in auth) return auth.errorResponse;
+    const { supabaseAdmin } = auth;
+
     const body = await request.json();
     const { email, password, nombre, usuario, telefono, rol } = body;
 
@@ -23,8 +74,6 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-
-    const supabaseAdmin = getSupabaseAdmin();
 
     const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
       email: email.trim(),
@@ -70,6 +119,10 @@ export async function POST(request: Request) {
 // EDICIÓN DE USUARIO EXISTENTE
 export async function PUT(request: Request) {
   try {
+    const auth = await verificarAdmin(request);
+    if ('errorResponse' in auth) return auth.errorResponse;
+    const { supabaseAdmin } = auth;
+
     const body = await request.json();
     const { id, email, password, nombre, usuario, telefono, rol } = body;
 
@@ -79,8 +132,6 @@ export async function PUT(request: Request) {
         { status: 400 }
       );
     }
-
-    const supabaseAdmin = getSupabaseAdmin();
 
     const authUpdatePayload: {
       email: string;
@@ -138,14 +189,16 @@ export async function PUT(request: Request) {
 // ELIMINACIÓN DE USUARIO
 export async function DELETE(request: Request) {
   try {
+    const auth = await verificarAdmin(request);
+    if ('errorResponse' in auth) return auth.errorResponse;
+    const { supabaseAdmin } = auth;
+
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
     if (!id) {
       return NextResponse.json({ error: 'Falta el ID del usuario a eliminar.' }, { status: 400 });
     }
-
-    const supabaseAdmin = getSupabaseAdmin();
 
     // 1. Eliminar de tabla perfiles
     const { error: perfilError } = await supabaseAdmin.from('perfiles').delete().eq('id', id);
