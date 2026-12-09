@@ -9,6 +9,7 @@ import {
   invalidarCache,
   obtenerCache,
 } from '../lib/cache';
+import { supabase } from '../lib/supabase';
 import { SkeletonFilasTabla } from '../components/SkeletonTabla';
 import { inventarioService } from '../services/stockService';
 import { Perfil, Producto, Transferencia } from '../types/stock';
@@ -286,14 +287,20 @@ function TarjetaOperacion({
 
 function ResumenInventarioContenido() {
   const router = useRouter();
-  const [transferencias, setTransferencias] = useState<Transferencia[]>(
-    () => obtenerCache<Transferencia[]>('operaciones_TODAS') || []
+  const perfilCache = obtenerCache<Perfil>('perfil_actual');
+  const esStaffCache = perfilCache?.rol === 'admin' || perfilCache?.rol === 'almacenista';
+
+  const [perfil, setPerfil] = useState<Perfil | null>(() => perfilCache);
+  const [transferencias, setTransferencias] = useState<Transferencia[]>(() =>
+    esStaffCache ? obtenerCache<Transferencia[]>('operaciones_TODAS') || [] : []
   );
-  const [productos, setProductos] = useState<Producto[]>(
-    () => obtenerCache<Producto[]>('productos') || []
+  const [misPedidos, setMisPedidos] = useState<Transferencia[]>(() =>
+    !esStaffCache ? obtenerCache<Transferencia[]>('pedidos_recientes') || [] : []
   );
-  const [perfil, setPerfil] = useState<Perfil | null>(() => obtenerCache<Perfil>('perfil_actual'));
-  const [cargando, setCargando] = useState(() => !obtenerCache<Transferencia[]>('operaciones_TODAS'));
+  const [productos, setProductos] = useState<Producto[]>(() =>
+    esStaffCache ? obtenerCache<Producto[]>('productos') || [] : []
+  );
+  const [cargando, setCargando] = useState(() => !perfilCache);
   const [userEmail, setUserEmail] = useState<string>('');
   const [fechaHoy, setFechaHoy] = useState<Date | null>(null);
   const [fechaTexto, setFechaTexto] = useState<string>('');
@@ -317,20 +324,37 @@ function ResumenInventarioContenido() {
     const cargarDashboard = async () => {
       iniciarCargaGlobal();
       try {
-        const [{ user, perfil: p }, listaTransf, listaProds] = await Promise.all([
-          inventarioService.obtenerSesionYPerfil(),
-          inventarioService.listarTransferencias(),
-          inventarioService.listarProductos(),
-        ]);
+        const { user, perfil: p } = await inventarioService.obtenerSesionYPerfil();
         if (cancelado) return;
+
         setPerfil(p);
         setUserEmail(p?.email || user?.email || '');
-        setTransferencias(listaTransf);
-        setProductos(listaProds);
-
         if (p) guardarCache('perfil_actual', p);
-        guardarCache('operaciones_TODAS', listaTransf);
-        guardarCache('productos', listaProds);
+
+        if (p?.rol === 'admin' || p?.rol === 'almacenista') {
+          const [listaTransf, listaProds] = await Promise.all([
+            inventarioService.listarTransferencias(),
+            inventarioService.listarProductos(),
+          ]);
+          if (cancelado) return;
+          setTransferencias(listaTransf);
+          setProductos(listaProds);
+          guardarCache('operaciones_TODAS', listaTransf);
+          guardarCache('productos', listaProds);
+        } else if (p?.id) {
+          // Clientes externos / Estación 33: solo sus propios pedidos, nunca datos internos de almacén
+          const { data: propios } = await supabase
+            .from('transferencias')
+            .select('*')
+            .eq('tipo', 'SALIDA')
+            .eq('usuario_id', p.id)
+            .order('id', { ascending: false })
+            .limit(30);
+          if (cancelado) return;
+          const listaPropia = (propios as Transferencia[]) || [];
+          setMisPedidos(listaPropia);
+          guardarCache('pedidos_recientes', listaPropia);
+        }
       } finally {
         if (!cancelado) setCargando(false);
         finalizarCargaGlobal();
@@ -343,6 +367,8 @@ function ResumenInventarioContenido() {
       clearTimeout(initTimer);
     };
   }, []);
+
+  const esStaff = perfil?.rol === 'admin' || perfil?.rol === 'almacenista';
 
   const recepciones = useMemo(
     () => transferencias.filter((t) => t.tipo === 'ENTRADA'),
@@ -377,6 +403,7 @@ function ResumenInventarioContenido() {
   }, [recepciones, entregas, productos, transferencias]);
 
   const handleNueva = async (tipo: 'ENTRADA' | 'SALIDA') => {
+    if (!esStaff) return;
     const email = perfil?.email || userEmail;
     if (!email) return;
     iniciarCargaGlobal();
@@ -393,7 +420,188 @@ function ResumenInventarioContenido() {
     }
   };
 
-  // Cálculo de arcos para gráfica Donut SVG
+  // Estado mientras se verifica el rol por primera vez (sin exponer datos internos)
+  if (cargando && !perfil) {
+    return (
+      <div className="min-h-screen bg-[#F2F2F2] text-[#0D0D0D]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+          <div className="h-12 w-64 bg-neutral-200/70 rounded-xl animate-pulse" />
+          <div className="roal-card p-5">
+            <table className="w-full text-left text-xs">
+              <tbody className="divide-y divide-neutral-100">
+                <SkeletonFilasTabla columnas={4} filas={6} />
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VISTA EXCLUSIVA PARA CLIENTES (estacion33 / comprador): SOLO SUS PEDIDOS
+  // =========================================================================
+  if (perfil && !esStaff) {
+    const enPreparacion = misPedidos.filter((p) => p.estado === 'Disponible' || p.estado === 'Borrador').length;
+    const entregados = misPedidos.filter((p) => p.estado === 'Hecho').length;
+
+    return (
+      <div className="min-h-screen bg-[#F2F2F2] text-[#0D0D0D]">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold text-[#0D0D0D] tracking-tight">
+                Bienvenido, {perfil.nombre}
+              </h1>
+              <p className="text-xs text-neutral-500 mt-0.5 capitalize">
+                {fechaTexto || 'Resumen personal de tus pedidos'} •{' '}
+                {perfil.rol === 'estacion33'
+                  ? 'Tarifa Preferencial Estación 33'
+                  : 'Tarifa Cliente'}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => router.push('/pedidos')}
+              className="roal-btn-primary text-xs px-5 py-2.5 cursor-pointer"
+            >
+              + Levantar nuevo pedido
+            </button>
+          </div>
+
+          {/* 3 KPIs estrictamente personales */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="roal-card p-5 flex items-center justify-between">
+              <div>
+                <div className="text-2xl font-extrabold text-[#0D0D0D] tabular-nums">
+                  {enPreparacion}
+                </div>
+                <div className="text-xs text-neutral-500 mt-0.5">Pedidos en preparación</div>
+              </div>
+              <div className="w-11 h-11 rounded-full bg-[#F2CA50]/25 text-[#BF8B2A] flex items-center justify-center">
+                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </div>
+            </div>
+
+            <div className="roal-card p-5 flex items-center justify-between">
+              <div>
+                <div className="text-2xl font-extrabold text-[#0D0D0D] tabular-nums">
+                  {entregados}
+                </div>
+                <div className="text-xs text-neutral-500 mt-0.5">Pedidos entregados</div>
+              </div>
+              <div className="w-11 h-11 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M5 13l4 4L19 7" />
+                </svg>
+              </div>
+            </div>
+
+            <div className="roal-card p-5 flex items-center justify-between">
+              <div>
+                <div className="text-2xl font-extrabold text-[#0D0D0D] tabular-nums">
+                  {misPedidos.length}
+                </div>
+                <div className="text-xs text-neutral-500 mt-0.5">Total de mis pedidos</div>
+              </div>
+              <div className="w-11 h-11 rounded-full bg-[#0D0D0D]/8 text-[#0D0D0D] flex items-center justify-center">
+                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          {/* Tabla exclusivamente de los pedidos del usuario */}
+          <div className="roal-card p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-[#0D0D0D]">Mis pedidos recientes</h2>
+              <button
+                type="button"
+                onClick={() => router.push('/pedidos')}
+                className="text-xs font-semibold text-[#BF8B2A] hover:text-[#0D0D0D] hover:underline"
+              >
+                Ir a Levantar Pedido →
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-neutral-100 text-neutral-500 font-semibold">
+                    <th className="py-2.5 px-3">Folio</th>
+                    <th className="py-2.5 px-3">Fecha solicitada</th>
+                    <th className="py-2.5 px-3">Nota</th>
+                    <th className="py-2.5 px-3 text-right">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-100">
+                  {cargando && misPedidos.length === 0 ? (
+                    <SkeletonFilasTabla columnas={4} filas={5} />
+                  ) : misPedidos.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-8 text-center text-neutral-400">
+                        Aún no has levantado pedidos. Haz clic en <strong>+ Levantar nuevo pedido</strong>.
+                      </td>
+                    </tr>
+                  ) : (
+                    misPedidos.map((ped) => (
+                      <tr
+                        key={ped.id}
+                        tabIndex={0}
+                        onClick={() => router.push('/pedidos')}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            router.push('/pedidos');
+                          }
+                        }}
+                        className="hover:bg-[#F2CA50]/10 cursor-pointer transition-colors"
+                      >
+                        <td className="py-3 px-3 font-bold text-[#0D0D0D]">{ped.folio}</td>
+                        <td className="py-3 px-3 tabular-nums text-neutral-600">
+                          {ped.fecha_programada
+                            ? new Date(ped.fecha_programada).toLocaleDateString('es-MX')
+                            : '—'}
+                        </td>
+                        <td className="py-3 px-3 text-neutral-500 truncate max-w-[240px]">
+                          {ped.nota || '—'}
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              ped.estado === 'Hecho'
+                                ? 'text-emerald-600'
+                                : ped.estado === 'Cancelado'
+                                ? 'text-rose-500'
+                                : 'text-[#BF8B2A]'
+                            }`}
+                          >
+                            {ped.estado === 'Hecho'
+                              ? 'Entregado'
+                              : ped.estado === 'Disponible'
+                              ? 'En preparación'
+                              : ped.estado}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VISTA DE ALMACÉN / ADMINISTRACIÓN (admin y almacenista)
+  // =========================================================================
   const totalDonut = Math.max(1, kpis.hechas + kpis.disponibles + kpis.borradores);
   const pctHechas = (kpis.hechas / totalDonut) * 100;
   const pctDisp = (kpis.disponibles / totalDonut) * 100;
@@ -402,7 +610,6 @@ function ResumenInventarioContenido() {
   return (
     <div className="min-h-screen bg-[#F2F2F2] text-[#0D0D0D]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* Cabecera de bienvenida estilo SaaS */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold text-[#0D0D0D] tracking-tight">
@@ -626,7 +833,6 @@ function ResumenInventarioContenido() {
             </div>
           </div>
 
-          {/* Tarjeta Donut resumen estilo SaaS */}
           <div className="roal-card p-5 flex flex-col justify-between space-y-4">
             <div>
               <h2 className="text-sm font-bold text-[#0D0D0D]">Estado de operaciones</h2>
@@ -661,14 +867,7 @@ function ResumenInventarioContenido() {
               </div>
 
               <svg viewBox="0 0 120 120" className="w-32 h-32 shrink-0 -rotate-90" aria-hidden="true">
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="42"
-                  fill="none"
-                  stroke="#F2F2F2"
-                  strokeWidth="18"
-                />
+                <circle cx="60" cy="60" r="42" fill="none" stroke="#F2F2F2" strokeWidth="18" />
                 <circle
                   cx="60"
                   cy="60"

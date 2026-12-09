@@ -21,8 +21,10 @@ export default function LoginPage() {
     setCargando(true);
 
     try {
+      let userId: string | undefined;
+
       if (modoRegistro) {
-        const { error: errReg } = await supabase.auth.signUp({
+        const { data: regData, error: errReg } = await supabase.auth.signUp({
           email: form.email.trim(),
           password: form.password,
           options: { data: { nombre: form.nombre.trim() } },
@@ -31,6 +33,7 @@ export default function LoginPage() {
           setError(errReg.message);
           return;
         }
+        userId = regData.user?.id;
       } else {
         const { data, error: errLogin } = await supabase.auth.signInWithPassword({
           email: form.email.trim(),
@@ -44,10 +47,23 @@ export default function LoginPage() {
           setError('No se pudo crear la sesión en este navegador.');
           return;
         }
+        userId = data.user?.id;
+      }
+
+      let destino = '/';
+      if (userId) {
+        const { data: perfilData } = await supabase
+          .from('perfiles')
+          .select('rol')
+          .eq('id', userId)
+          .single();
+        if (perfilData?.rol === 'estacion33' || perfilData?.rol === 'comprador') {
+          destino = '/pedidos';
+        }
       }
 
       setTimeout(() => {
-        window.location.href = '/';
+        window.location.href = destino;
       }, 150);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Error de conexión con Supabase.');

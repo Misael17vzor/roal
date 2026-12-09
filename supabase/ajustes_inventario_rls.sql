@@ -131,7 +131,8 @@ CREATE POLICY "productos_delete_admin"
   TO authenticated
   USING (public.es_admin_roal());
 
--- Trigger a nivel de motor para impedir que un usuario no-admin modifique costo, precios o stock_actual directamente
+-- Trigger a nivel de motor para proteger costos/precios y garantizar que stock_actual
+-- solo cambie mediante Recepciones/Entregas o Ajustes de Inventario (RPC autorizado)
 CREATE OR REPLACE FUNCTION public.proteger_campos_sensibles_producto()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -139,29 +140,36 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  -- Permitir cambios cuando provienen de un admin, servidor sin sesión, o RPC autorizado en esta transacción
+  -- Solo los RPCs autorizados (aplicar_movimiento_stock_roal / registrar_ajuste_inventario)
+  -- o procesos sin sesión (service role) pueden alterar stock_actual directamente
   IF auth.uid() IS NULL
-     OR public.es_admin_roal()
      OR current_setting('app.movimiento_autorizado', true) = 'true' THEN
     RETURN NEW;
   END IF;
 
   IF TG_OP = 'INSERT' THEN
-    NEW.costo := 0;
-    NEW.precio_est33 := 0;
-    NEW.precio_otros := 0;
-    NEW.precio_venta := 0;
     NEW.stock_actual := 0;
+    IF NOT public.es_admin_roal() THEN
+      NEW.costo := 0;
+      NEW.precio_est33 := 0;
+      NEW.precio_otros := 0;
+      NEW.precio_venta := 0;
+    END IF;
     RETURN NEW;
   END IF;
 
   IF TG_OP = 'UPDATE' THEN
-    IF NEW.costo IS DISTINCT FROM OLD.costo
+    IF NEW.stock_actual IS DISTINCT FROM OLD.stock_actual THEN
+      RAISE EXCEPTION 'El stock no se puede modificar directamente desde Productos. Usa Recepciones o Ajuste de Inventario.';
+    END IF;
+
+    IF NOT public.es_admin_roal() AND (
+       NEW.costo IS DISTINCT FROM OLD.costo
        OR NEW.precio_est33 IS DISTINCT FROM OLD.precio_est33
        OR NEW.precio_otros IS DISTINCT FROM OLD.precio_otros
        OR NEW.precio_venta IS DISTINCT FROM OLD.precio_venta
-       OR NEW.stock_actual IS DISTINCT FROM OLD.stock_actual THEN
-      RAISE EXCEPTION 'Permiso denegado: solo un administrador puede modificar costos, precios o stock directamente.';
+    ) THEN
+      RAISE EXCEPTION 'Permiso denegado: solo un administrador puede modificar costos o precios.';
     END IF;
   END IF;
 
@@ -513,6 +521,110 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.registrar_ajuste_inventario(TEXT, TEXT, TEXT, JSONB) TO authenticated;
+
+-- 6. RLS en transferencias y transferencia_lineas (estacion33/comprador solo ven sus propios pedidos)
+ALTER TABLE public.transferencias ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.transferencia_lineas ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "transferencias_select_por_rol" ON public.transferencias;
+CREATE POLICY "transferencias_select_por_rol"
+  ON public.transferencias
+  FOR SELECT
+  TO authenticated
+  USING (public.es_staff_roal() OR usuario_id = auth.uid());
+
+DROP POLICY IF EXISTS "transferencias_insert_por_rol" ON public.transferencias;
+CREATE POLICY "transferencias_insert_por_rol"
+  ON public.transferencias
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    public.es_staff_roal()
+    OR (auth.uid() IS NOT NULL AND usuario_id = auth.uid() AND tipo = 'SALIDA')
+  );
+
+DROP POLICY IF EXISTS "transferencias_update_staff" ON public.transferencias;
+CREATE POLICY "transferencias_update_staff"
+  ON public.transferencias
+  FOR UPDATE
+  TO authenticated
+  USING (public.es_staff_roal())
+  WITH CHECK (public.es_staff_roal());
+
+DROP POLICY IF EXISTS "transferencias_delete_admin" ON public.transferencias;
+CREATE POLICY "transferencias_delete_admin"
+  ON public.transferencias
+  FOR DELETE
+  TO authenticated
+  USING (public.es_admin_roal());
+
+DROP POLICY IF EXISTS "transferencia_lineas_select_por_rol" ON public.transferencia_lineas;
+CREATE POLICY "transferencia_lineas_select_por_rol"
+  ON public.transferencia_lineas
+  FOR SELECT
+  TO authenticated
+  USING (
+    public.es_staff_roal()
+    OR EXISTS (
+      SELECT 1 FROM public.transferencias t
+      WHERE t.id = transferencia_id AND t.usuario_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "transferencia_lineas_insert_por_rol" ON public.transferencia_lineas;
+CREATE POLICY "transferencia_lineas_insert_por_rol"
+  ON public.transferencia_lineas
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    public.es_staff_roal()
+    OR EXISTS (
+      SELECT 1 FROM public.transferencias t
+      WHERE t.id = transferencia_id AND t.usuario_id = auth.uid() AND t.tipo = 'SALIDA'
+    )
+  );
+
+DROP POLICY IF EXISTS "transferencia_lineas_update_staff" ON public.transferencia_lineas;
+CREATE POLICY "transferencia_lineas_update_staff"
+  ON public.transferencia_lineas
+  FOR UPDATE
+  TO authenticated
+  USING (public.es_staff_roal())
+  WITH CHECK (public.es_staff_roal());
+
+DROP POLICY IF EXISTS "transferencia_lineas_delete_staff" ON public.transferencia_lineas;
+CREATE POLICY "transferencia_lineas_delete_staff"
+  ON public.transferencia_lineas
+  FOR DELETE
+  TO authenticated
+  USING (public.es_staff_roal());
+
+-- RPC para generar folio único sin exponer conteos ni registros de otros usuarios
+CREATE OR REPLACE FUNCTION public.siguiente_folio_transferencia(p_tipo TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_prefijo TEXT;
+  v_count BIGINT;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sesión no autenticada.';
+  END IF;
+
+  v_prefijo := CASE WHEN p_tipo = 'ENTRADA' THEN 'WH/IN/' ELSE 'WH/OUT/' END;
+  SELECT COALESCE(COUNT(*), 0) + 1
+  INTO v_count
+  FROM public.transferencias
+  WHERE tipo = p_tipo;
+
+  RETURN v_prefijo || LPAD(v_count::TEXT, 5, '0');
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.siguiente_folio_transferencia(TEXT) TO authenticated;
 
 -- Recargar caché de esquema de PostgREST
 NOTIFY pgrst, 'reload schema';

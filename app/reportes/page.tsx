@@ -519,6 +519,26 @@ function AnalisisMovimientosContenido() {
     return String(Math.round(val));
   };
 
+  if (!cargando && perfil && perfil.rol !== 'admin' && perfil.rol !== 'almacenista') {
+    return (
+      <div className="min-h-screen bg-[#F2F2F2] p-6">
+        <div className="max-w-lg mx-auto roal-card p-6 text-xs space-y-3">
+          <div className="font-bold text-rose-600 text-sm">Acceso restringido</div>
+          <p className="text-neutral-600">
+            Tu cuenta solo tiene acceso al portal de pedidos.
+          </p>
+          <button
+            type="button"
+            onClick={() => router.push('/pedidos')}
+            className="roal-btn-primary px-4 py-2 cursor-pointer"
+          >
+            Ir a Levantar Pedido
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const medidaGraficaActual = medidas[0];
   const etiquetaMedidaActual =
     medidaGraficaActual === 'cantidad'
@@ -528,12 +548,12 @@ function AnalisisMovimientosContenido() {
       : 'Importe ($)';
 
   return (
-    <div className="min-h-screen bg-[#f9fafb] text-[#374151] flex flex-col">
-      {/* BARRA SUPERIOR: Título + Buscador Odoo + Selector de 2 Vistas (Tabla dinámica y Gráfica) */}
-      <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs relative z-30">
+    <div className="min-h-screen bg-[#F2F2F2] text-[#0D0D0D] flex flex-col">
+      {/* BARRA SUPERIOR */}
+      <div className="bg-[#FEFEFE] border-b border-neutral-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 text-xs relative z-30">
         <div>
-          <h1 className="text-[15px] font-semibold text-slate-800">Análisis de movimientos</h1>
-          <p className="text-[11px] text-slate-500">
+          <h1 className="text-base font-bold text-[#0D0D0D]">Análisis de movimientos</h1>
+          <p className="text-[11px] text-neutral-500">
             Agrupando <strong>{ETIQUETAS_AGRUPACION[agruparFila]}</strong>
             {vista === 'pivot' && (
               <>
@@ -546,19 +566,20 @@ function AnalisisMovimientosContenido() {
 
         {/* Buscador central con menú desplegable */}
         <div className="relative flex-1 max-w-2xl min-w-[260px]">
-          <div className="flex items-center flex-wrap gap-1 border border-slate-300 rounded-xs bg-white px-2 py-1 focus-within:border-[#017E84]">
-            <span className="text-slate-400 mr-1">🔍</span>
+          <div className="flex items-center flex-wrap gap-1 border border-neutral-200 rounded-xl bg-[#FEFEFE] px-3 py-1.5 focus-within:border-[#BF8B2A]">
+            <span aria-hidden="true" className="text-neutral-400 mr-1">🔍</span>
 
             {filtrosActivos.map((f) => (
               <span
                 key={f}
-                className="inline-flex items-center gap-1 bg-[#714B67] text-white text-[11px] font-medium px-1.5 py-0.5 rounded-xs"
+                className="inline-flex items-center gap-1 bg-[#0D0D0D] text-[#F2CA50] text-[11px] font-semibold px-2 py-0.5 rounded-lg"
               >
                 <span>{f}</span>
                 <button
                   type="button"
+                  aria-label={`Quitar filtro ${f}`}
                   onClick={() => toggleFiltro(f)}
-                  className="hover:text-amber-200 font-bold"
+                  className="hover:text-white font-bold"
                 >
                   ×
                 </button>
@@ -566,7 +587,7 @@ function AnalisisMovimientosContenido() {
             ))}
 
             {filtroFecha !== 'TODOS' && (
-              <span className="inline-flex items-center gap-1 bg-amber-600 text-white text-[11px] font-medium px-1.5 py-0.5 rounded-xs">
+              <span className="inline-flex items-center gap-1 bg-[#F2CA50] text-[#0D0D0D] text-[11px] font-semibold px-2 py-0.5 rounded-lg">
                 <span>
                   {filtroFecha === 'HOY'
                     ? 'Hoy'
@@ -576,8 +597,9 @@ function AnalisisMovimientosContenido() {
                 </span>
                 <button
                   type="button"
+                  aria-label="Quitar filtro de fecha"
                   onClick={() => setFiltroFecha('TODOS')}
-                  className="hover:text-amber-200 font-bold"
+                  className="hover:opacity-70 font-bold"
                 >
                   ×
                 </button>
@@ -800,38 +822,37 @@ function AnalisisMovimientosContenido() {
         </div>
 
         {/* Selector de 2 vistas: Tabla Dinámica y Gráfica */}
-        <div className="flex items-center border border-slate-300 rounded-xs overflow-hidden bg-slate-50 shrink-0">
+        <div className="flex items-center bg-[#F2F2F2] p-0.5 rounded-xl shrink-0">
           <button
             type="button"
             onClick={() => setVista('pivot')}
-            className={`px-3 py-1.5 font-semibold flex items-center gap-1.5 transition ${
+            className={`px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 transition-colors ${
               vista === 'pivot'
-                ? 'bg-[#017E84] text-white'
-                : 'text-slate-700 hover:bg-slate-100'
+                ? 'bg-[#0D0D0D] text-[#F2CA50] shadow-xs'
+                : 'text-neutral-600 hover:text-[#0D0D0D]'
             }`}
           >
-            <span>⊞</span>
+            <span aria-hidden="true">⊞</span>
             <span>Tabla dinámica</span>
           </button>
           <button
             type="button"
             onClick={() => setVista('grafico')}
-            className={`px-3 py-1.5 font-semibold border-l border-slate-300 flex items-center gap-1.5 transition ${
+            className={`px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 transition-colors ${
               vista === 'grafico'
-                ? 'bg-[#017E84] text-white'
-                : 'text-slate-700 hover:bg-slate-100'
+                ? 'bg-[#0D0D0D] text-[#F2CA50] shadow-xs'
+                : 'text-neutral-600 hover:text-[#0D0D0D]'
             }`}
           >
-            <span>📊</span>
+            <span aria-hidden="true">📊</span>
             <span>Gráfica</span>
           </button>
         </div>
       </div>
 
-      {/* BARRA SECUNDARIA: Medidas + Controles de Tabla Dinámica o Gráfica (Barras / Pastel) */}
-      <div className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+      {/* BARRA SECUNDARIA */}
+      <div className="bg-[#FEFEFE] border-b border-neutral-200 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          {/* Selector de Medidas */}
           <div className="relative">
             <button
               type="button"
@@ -839,10 +860,10 @@ function AnalisisMovimientosContenido() {
                 setMenuMedidasAbierto(!menuMedidasAbierto);
                 setMenuBusquedaAbierto(false);
               }}
-              className="bg-[#714B67] hover:bg-[#5d3d54] text-white font-semibold px-3 py-1.5 rounded-xs flex items-center gap-1.5"
+              className="roal-btn-primary px-3.5 py-1.5 flex items-center gap-1.5 cursor-pointer"
             >
               <span>Medidas</span>
-              <span className="text-[10px]">▼</span>
+              <span aria-hidden="true" className="text-[10px]">▼</span>
             </button>
 
             {menuMedidasAbierto && (
@@ -983,7 +1004,7 @@ function AnalisisMovimientosContenido() {
       <div className="p-4 flex-1">
         {/* === VISTA 1: TABLA DINÁMICA === */}
         {vista === 'pivot' && (
-          <div className="bg-white border border-slate-200 rounded-xs shadow-2xs overflow-x-auto">
+          <div className="roal-card overflow-x-auto">
             {cargando && movimientos.length === 0 ? (
               <table className="w-full text-xs border-collapse">
                 <thead>
@@ -1216,9 +1237,9 @@ function AnalisisMovimientosContenido() {
           </div>
         )}
 
-        {/* === VISTA 2: GRÁFICA (BARRAS Y PASTEL ESTILO ODOO) === */}
+        {/* === VISTA 2: GRÁFICA === */}
         {vista === 'grafico' && (
-          <div className="bg-white border border-slate-200 rounded-xs p-5 shadow-2xs space-y-4">
+          <div className="roal-card p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
               <div>
                 <h2 className="text-sm font-bold text-slate-800">

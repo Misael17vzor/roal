@@ -879,6 +879,26 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
     }
   };
 
+  if (!cargando && perfil && perfil.rol !== 'admin' && perfil.rol !== 'almacenista') {
+    return (
+      <div className="min-h-screen bg-[#F2F2F2] p-6">
+        <div className="max-w-lg mx-auto roal-card p-6 text-xs space-y-3">
+          <div className="font-bold text-rose-600 text-sm">Acceso restringido</div>
+          <p className="text-neutral-600">
+            Tu cuenta solo tiene acceso al portal de pedidos.
+          </p>
+          <button
+            type="button"
+            onClick={() => router.push('/pedidos')}
+            className="roal-btn-primary px-4 py-2 cursor-pointer"
+          >
+            Ir a Levantar Pedido
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (errorCarga || (!cargando && !transferencia)) {
     return (
       <div className="p-6 text-xs space-y-2">

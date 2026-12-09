@@ -23,22 +23,22 @@ interface EstadoWhatsAppConfig {
 const ETIQUETAS_ROL: Record<RolUsuario, { label: string; badge: string; desc: string }> = {
   admin: {
     label: 'Administrador',
-    badge: 'bg-[#714B67] text-white',
+    badge: 'bg-[#0D0D0D] text-[#F2CA50]',
     desc: 'Control total, precios, costos, reportes y alta/edición de usuarios',
   },
   almacenista: {
     label: 'Almacenista',
-    badge: 'bg-[#017E84] text-white',
+    badge: 'bg-[#F2CA50]/30 text-[#0D0D0D]',
     desc: 'Recibir y entregar mercancía, inventario y operaciones',
   },
   estacion33: {
     label: 'Estación 33 (Sucursal)',
-    badge: 'bg-amber-600 text-white',
+    badge: 'bg-amber-50 text-[#BF8B2A]',
     desc: 'Solo levantar pedidos con tarifa preferencial Estación 33',
   },
   comprador: {
     label: 'Comprador (Cliente externo)',
-    badge: 'bg-slate-700 text-white',
+    badge: 'bg-[#F2F2F2] text-neutral-700',
     desc: 'Solo levantar pedidos con tarifa estándar',
   },
 };
@@ -266,41 +266,44 @@ function ConfiguracionUsuariosContenido() {
   const infoRolActual = ETIQUETAS_ROL[form.rol] || ETIQUETAS_ROL.comprador;
 
   return (
-    <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
-      <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between">
-        <h1 className="text-sm font-semibold text-slate-800">
-          Configuración / Administración de Usuarios
-        </h1>
-        <span className="text-xs text-slate-500">{perfiles.length} usuarios registrados</span>
-      </div>
+    <div className="min-h-screen bg-[#F2F2F2] text-[#0D0D0D]">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-bold text-[#0D0D0D] tracking-tight">
+              Configuración y Usuarios
+            </h1>
+            <p className="text-xs text-neutral-500 mt-0.5">
+              Administra cuentas, permisos por rol y alertas de WhatsApp Cloud API
+            </p>
+          </div>
+          <span className="text-xs text-neutral-500 tabular-nums font-medium">
+            {perfiles.length} usuarios registrados
+          </span>
+        </div>
 
-      <div className="p-4 max-w-6xl mx-auto space-y-5">
         {mensaje && (
           <div
-            className={`p-3 rounded-xs text-xs border ${
+            role="status"
+            aria-live="polite"
+            className={`p-3.5 rounded-2xl text-xs border ${
               mensaje.tipo === 'ok'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                : 'bg-red-50 border-red-200 text-red-700'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-rose-50 border-rose-200 text-rose-700'
             }`}
           >
             {mensaje.texto}
           </div>
         )}
 
-        {/* FORMULARIO UNIFICADO (ALTA Y EDICIÓN AL DAR CLIC EN UN USUARIO) */}
+        {/* FORMULARIO UNIFICADO */}
         <div
-          className={`rounded-xs p-5 shadow-2xs transition ${
-            editandoId
-              ? 'bg-amber-50/50 border-2 border-[#017E84]'
-              : 'bg-white border border-slate-200'
+          className={`roal-card p-6 transition-colors ${
+            editandoId ? 'ring-2 ring-[#BF8B2A]/50 bg-[#F2CA50]/5' : ''
           }`}
         >
           <div className="flex items-center justify-between mb-4">
-            <h2
-              className={`text-xs font-bold uppercase tracking-wide ${
-                editandoId ? 'text-[#017E84]' : 'text-slate-700'
-              }`}
-            >
+            <h2 className="text-sm font-bold text-[#0D0D0D]">
               {editandoId
                 ? `Editando usuario: ${form.nombre || form.email}`
                 : 'Dar de alta nuevo usuario'}
@@ -310,7 +313,7 @@ function ConfiguracionUsuariosContenido() {
               <button
                 type="button"
                 onClick={cancelarEdicion}
-                className="text-xs text-slate-600 hover:text-slate-900 font-semibold underline"
+                className="text-xs text-[#BF8B2A] hover:text-[#0D0D0D] font-semibold underline"
               >
                 + Volver a modo crear nuevo
               </button>
@@ -445,11 +448,7 @@ function ConfiguracionUsuariosContenido() {
                 <button
                   type="submit"
                   disabled={guardando}
-                  className={`text-white font-semibold px-4 py-2 rounded-xs disabled:opacity-60 ${
-                    editandoId
-                      ? 'bg-[#017E84] hover:bg-[#01656a]'
-                      : 'bg-[#714B67] hover:bg-[#5d3d54]'
-                  }`}
+                  className="roal-btn-primary px-5 py-2 cursor-pointer"
                 >
                   {guardando
                     ? 'Guardando…'
@@ -494,23 +493,23 @@ function ConfiguracionUsuariosContenido() {
           </div>
         )}
 
-        {/* TABLA DE USUARIOS (CLIC EN FILA PARA EDITAR / TRASH ICON PARA ELIMINAR) */}
-        <div className="bg-white border border-slate-200 rounded-xs overflow-x-auto shadow-2xs">
-          <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11px] text-slate-500">
+        {/* TABLA DE USUARIOS */}
+        <div className="roal-card overflow-x-auto">
+          <div className="px-4 py-2.5 bg-[#F2F2F2]/60 border-b border-neutral-100 text-[11px] text-neutral-500">
             Haz clic sobre cualquier fila para cargar y editar los datos del usuario en el formulario superior.
           </div>
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 font-semibold">
-                <th className="py-2.5 px-3">Nombre / Sucursal</th>
-                <th className="py-2.5 px-3">Usuario</th>
-                <th className="py-2.5 px-3">Correo</th>
-                <th className="py-2.5 px-3">Teléfono</th>
-                <th className="py-2.5 px-3">Rol asignado</th>
-                <th className="py-2.5 px-3 text-right w-16">Eliminar</th>
+              <tr className="border-b border-neutral-100 text-neutral-500 font-semibold">
+                <th className="py-3 px-4">Nombre / Sucursal</th>
+                <th className="py-3 px-4">Usuario</th>
+                <th className="py-3 px-4">Correo</th>
+                <th className="py-3 px-4">Teléfono</th>
+                <th className="py-3 px-4">Rol asignado</th>
+                <th className="py-3 px-4 text-right w-16">Eliminar</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-neutral-100">
               {cargando && perfiles.length === 0 ? (
                 <SkeletonFilasTabla columnas={6} filas={8} />
               ) : (
@@ -571,21 +570,21 @@ function ConfiguracionUsuariosContenido() {
         </div>
 
         {/* PANEL DE NOTIFICACIONES WHATSAPP (META CLOUD API) */}
-        <div className="bg-white border border-slate-200 rounded-xs p-5 shadow-2xs space-y-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+        <div className="roal-card p-6 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-3">
             <div>
-              <h2 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+              <h2 className="text-sm font-bold text-[#0D0D0D]">
                 Notificaciones WhatsApp (Meta Cloud API)
               </h2>
-              <p className="text-[11px] text-slate-500 mt-0.5">
+              <p className="text-[11px] text-neutral-500 mt-0.5">
                 Se envía automáticamente a todos los Administradores y Almacenistas registrados más los números de respaldo en <code>.env.local</code>.
               </p>
             </div>
             <span
-              className={`px-2 py-0.5 rounded-xs text-[11px] font-semibold ${
+              className={`px-3 py-1 rounded-full text-[11px] font-semibold ${
                 estadoWA?.configurado
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-amber-100 text-amber-800'
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-[#F2CA50]/25 text-[#0D0D0D]'
               }`}
             >
               {estadoWA?.configurado
@@ -595,11 +594,11 @@ function ConfiguracionUsuariosContenido() {
           </div>
 
           <div>
-            <div className="font-semibold text-slate-700 mb-1.5">
+            <div className="font-semibold text-[#0D0D0D] mb-2">
               Destinatarios activos ({estadoWA?.destinatarios.length ?? 0}):
             </div>
             {!estadoWA || estadoWA.destinatarios.length === 0 ? (
-              <p className="text-slate-400">
+              <p className="text-neutral-400">
                 No hay teléfonos de administradores o almacenistas configurados aún.
               </p>
             ) : (
@@ -607,44 +606,46 @@ function ConfiguracionUsuariosContenido() {
                 {estadoWA.destinatarios.map((d) => (
                   <div
                     key={d.telefono}
-                    className="border border-slate-200 bg-slate-50 rounded-xs px-2.5 py-1.5"
+                    className="border border-neutral-200 bg-[#F2F2F2]/70 rounded-xl px-3 py-1.5"
                   >
-                    <span className="font-mono font-bold text-slate-800">{d.telefono}</span>
-                    <span className="text-slate-500 ml-1.5">({d.fuentes.join(', ')})</span>
+                    <span className="font-mono font-bold text-[#0D0D0D]">{d.telefono}</span>
+                    <span className="text-neutral-500 ml-1.5">({d.fuentes.join(', ')})</span>
                   </div>
                 ))}
               </div>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <button
               type="button"
               disabled={probandoWA || !estadoWA?.configurado}
               onClick={() => probarWhatsApp('template')}
-              className="bg-[#017E84] hover:bg-[#01656a] text-white font-semibold px-3.5 py-1.5 rounded-xs disabled:opacity-50"
+              className="roal-btn-primary px-4 py-2 cursor-pointer"
             >
-              {probandoWA ? 'Enviando...' : 'Probar plantilla (hello_world)'}
+              {probandoWA ? 'Enviando…' : 'Probar plantilla (hello_world)'}
             </button>
             <button
               type="button"
               disabled={probandoWA || !estadoWA?.configurado}
               onClick={() => probarWhatsApp('text')}
-              className="bg-[#714B67] hover:bg-[#5d3d54] text-white font-semibold px-3.5 py-1.5 rounded-xs disabled:opacity-50"
+              className="border border-[#0D0D0D] bg-[#0D0D0D] hover:bg-neutral-800 text-[#F2CA50] font-semibold px-4 py-2 rounded-xl disabled:opacity-50"
             >
-              {probandoWA ? 'Enviando...' : 'Probar mensaje de pedido (texto)'}
+              {probandoWA ? 'Enviando…' : 'Probar mensaje de pedido (texto)'}
             </button>
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[11px] text-neutral-400">
               Nota: en modo pruebas de Meta, cada número debe estar en tu lista de destinatarios permitidos y haber respondido en las últimas 24 h para recibir mensajes de texto libre.
             </span>
           </div>
 
           {resultadoPruebaWA && (
             <div
-              className={`p-3 rounded-xs border space-y-1.5 ${
+              role="status"
+              aria-live="polite"
+              className={`p-3.5 rounded-xl border space-y-1.5 ${
                 resultadoPruebaWA.ok && !resultadoPruebaWA.fallidos
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                  : 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-[#F2CA50]/20 border-[#BF8B2A]/40 text-[#0D0D0D]'
               }`}
             >
               <div className="font-semibold">

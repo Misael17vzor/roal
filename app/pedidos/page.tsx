@@ -240,8 +240,17 @@ function PortalPedidosContenido() {
     iniciarCargaGlobal();
     try {
       setEnviando(true);
-      const existentes = await inventarioService.listarTransferencias('SALIDA');
-      const folio = `WH/OUT/${String(existentes.length + 1).padStart(5, '0')}`;
+      let folio = '';
+      const { data: folioRpc, error: errFolioRpc } = await supabase.rpc(
+        'siguiente_folio_transferencia',
+        { p_tipo: 'SALIDA' }
+      );
+      if (!errFolioRpc && typeof folioRpc === 'string' && folioRpc) {
+        folio = folioRpc;
+      } else {
+        const existentes = await inventarioService.listarTransferencias('SALIDA');
+        folio = `WH/OUT/${String(existentes.length + 1).padStart(5, '0')}`;
+      }
 
       const { data: orden, error } = await supabase
         .from('transferencias')

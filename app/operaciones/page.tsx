@@ -11,7 +11,7 @@ import {
 } from '../../lib/cache';
 import { SkeletonFilasTabla } from '../../components/SkeletonTabla';
 import { inventarioService } from '../../services/stockService';
-import { Transferencia } from '../../types/stock';
+import { Perfil, Transferencia } from '../../types/stock';
 
 function ListaOperacionesVista({
   tipoParam,
@@ -23,6 +23,7 @@ function ListaOperacionesVista({
   const router = useRouter();
   const claveCache = tipoParam ? `operaciones_${tipoParam}` : 'operaciones_TODAS';
 
+  const [perfil, setPerfil] = useState<Perfil | null>(() => obtenerCache<Perfil>('perfil_actual'));
   const [transferencias, setTransferencias] = useState<Transferencia[]>(
     () => obtenerCache<Transferencia[]>(claveCache) || []
   );
@@ -36,11 +37,20 @@ function ListaOperacionesVista({
     const cargar = async () => {
       iniciarCargaGlobal();
       try {
-        const data = await inventarioService.listarTransferencias(tipoParam || undefined);
+        const [{ perfil: p }, data] = await Promise.all([
+          inventarioService.obtenerSesionYPerfil(),
+          inventarioService.listarTransferencias(tipoParam || undefined),
+        ]);
         if (!cancelado) {
+          setPerfil(p);
+          if (p) guardarCache('perfil_actual', p);
           setFechaHoy(new Date());
-          setTransferencias(data);
-          guardarCache(claveCache, data);
+          if (p?.rol === 'admin' || p?.rol === 'almacenista') {
+            setTransferencias(data);
+            guardarCache(claveCache, data);
+          } else {
+            setTransferencias([]);
+          }
         }
       } catch (error) {
         console.error('Error al cargar transferencias:', error);
@@ -137,6 +147,26 @@ function ListaOperacionesVista({
         return 'bg-[#F2F2F2] text-neutral-600';
     }
   };
+
+  if (!cargando && perfil && perfil.rol !== 'admin' && perfil.rol !== 'almacenista') {
+    return (
+      <div className="min-h-screen bg-[#F2F2F2] p-6">
+        <div className="max-w-lg mx-auto roal-card p-6 text-xs space-y-3">
+          <div className="font-bold text-rose-600 text-sm">Acceso restringido</div>
+          <p className="text-neutral-600">
+            Tu cuenta solo tiene acceso al portal de pedidos.
+          </p>
+          <button
+            type="button"
+            onClick={() => router.push('/pedidos')}
+            className="roal-btn-primary px-4 py-2 cursor-pointer"
+          >
+            Ir a Levantar Pedido
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F2F2F2] text-[#0D0D0D]">

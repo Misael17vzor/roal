@@ -332,126 +332,130 @@ function HistorialPreciosContenido() {
       : null;
 
   return (
-    <div className="min-h-screen bg-[#f9fafb] text-[#374151] flex flex-col">
-      {/* Barra superior */}
-      <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-3">
-          {productoFiltro !== 'TODOS' && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setProductoFiltro('TODOS');
-                  setBusqueda('');
-                }}
-                className="bg-teal-50 border border-teal-200 text-[#017E84] hover:bg-teal-100 font-semibold px-2.5 py-1 rounded-xs transition"
+    <div className="min-h-screen bg-[#F2F2F2] text-[#0D0D0D] flex flex-col">
+      <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+        {/* Cabecera */}
+        <div className="roal-card p-5 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              {productoFiltro !== 'TODOS' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProductoFiltro('TODOS');
+                    setBusqueda('');
+                  }}
+                  className="bg-[#F2F2F2] hover:bg-[#F2CA50]/25 text-[#0D0D0D] font-semibold px-3 py-1.5 rounded-xl transition-colors"
+                >
+                  ← Ver todos
+                </button>
+              )}
+              <div>
+                <h1 className="text-lg font-bold text-[#0D0D0D] tracking-tight">
+                  {productoActivoObj
+                    ? `Histórico: [${productoActivoObj.codigo_barras}] ${productoActivoObj.nombre}`
+                    : 'Histórico de Precios'}
+                </h1>
+                <p className="text-[11px] text-neutral-500">
+                  Comparativa histórica de Compra (Costo), Estación 33 y Venta Normal
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={exportarCSV}
+              className="roal-btn-primary px-4 py-2 cursor-pointer"
+            >
+              ⬇ Exportar Excel (CSV)
+            </button>
+          </div>
+
+          {/* Filtros */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-neutral-100">
+            <div className="flex flex-wrap items-center gap-2 flex-1">
+              <select
+                aria-label="Filtrar por producto"
+                value={productoFiltro}
+                onChange={(e) => setProductoFiltro(e.target.value)}
+                className="border border-neutral-200 rounded-xl px-3 py-2 bg-[#FEFEFE] font-semibold text-[#0D0D0D] max-w-xs focus-visible:border-[#BF8B2A] focus-visible:outline-none"
               >
-                ← Ver todos los productos
-              </button>
-              <span className="text-slate-300">|</span>
-            </>
-          )}
-          <h1 className="text-[15px] font-semibold text-slate-800">
-            {productoActivoObj
-              ? `Histórico: [${productoActivoObj.codigo_barras}] ${productoActivoObj.nombre}`
-              : 'Histórico de Precios (Compra, Venta y Estación 33)'}
-          </h1>
-        </div>
+                <option value="TODOS">Todos los productos ({resumenPorProducto.length})</option>
+                {productos.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    [{p.codigo_barras}] {p.nombre}
+                  </option>
+                ))}
+              </select>
 
-        <button
-          type="button"
-          onClick={exportarCSV}
-          className="border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium px-3 py-1.5 rounded-xs"
-        >
-          ⬇ Exportar Excel (CSV)
-        </button>
-      </div>
+              <input
+                type="search"
+                aria-label="Buscar en histórico de precios"
+                placeholder={
+                  productoFiltro === 'TODOS'
+                    ? 'Buscar producto, código o usuario…'
+                    : 'Filtrar por motivo o usuario…'
+                }
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                className="border border-neutral-200 bg-[#FEFEFE] rounded-xl px-3 py-2 min-w-[210px] focus-visible:border-[#BF8B2A] focus-visible:outline-none"
+              />
 
-      {/* Filtros */}
-      <div className="bg-white border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-2 flex-1">
-          <select
-            value={productoFiltro}
-            onChange={(e) => setProductoFiltro(e.target.value)}
-            className="border border-slate-300 rounded-xs px-2.5 py-1.5 bg-white font-semibold text-slate-800 max-w-xs focus:border-[#017E84] focus:outline-none"
-          >
-            <option value="TODOS">Todos los productos ({resumenPorProducto.length})</option>
-            {productos.map((p) => (
-              <option key={p.id} value={String(p.id)}>
-                [{p.codigo_barras}] {p.nombre}
-              </option>
-            ))}
-          </select>
+              <div className="flex items-center bg-[#F2F2F2] p-0.5 rounded-xl">
+                {(
+                  [
+                    { id: 'TODOS', label: 'Todos los cambios' },
+                    { id: 'COMPRA', label: 'Compra (Costo)' },
+                    { id: 'VENTA', label: 'Venta Normal' },
+                    { id: 'E33', label: 'Estación 33' },
+                  ] as { id: FiltroLista; label: string }[]
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFiltroLista(tab.id)}
+                    className={`px-3 py-1.5 rounded-lg font-semibold transition-colors ${
+                      filtroLista === tab.id
+                        ? 'bg-[#0D0D0D] text-[#F2CA50] shadow-xs'
+                        : 'text-neutral-600 hover:text-[#0D0D0D]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-          <input
-            type="text"
-            placeholder={
-              productoFiltro === 'TODOS'
-                ? 'Buscar producto, código o usuario...'
-                : 'Filtrar por motivo o usuario...'
-            }
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            className="border border-slate-300 rounded-xs px-2.5 py-1.5 min-w-[210px] focus:border-[#017E84] focus:outline-none"
-          />
-
-          <div className="flex items-center border border-slate-300 rounded-xs overflow-hidden bg-slate-50">
-            {(
-              [
-                { id: 'TODOS', label: 'Todos los cambios' },
-                { id: 'COMPRA', label: 'Compra (Costo)' },
-                { id: 'VENTA', label: 'Venta Normal' },
-                { id: 'E33', label: 'Estación 33' },
-              ] as { id: FiltroLista; label: string }[]
-            ).map((tab, idx) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFiltroLista(tab.id)}
-                className={`px-3 py-1.5 font-semibold transition ${
-                  idx > 0 ? 'border-l border-slate-300' : ''
-                } ${
-                  filtroLista === tab.id
-                    ? 'bg-[#714B67] text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            <div className="text-[11px] text-neutral-500 tabular-nums">
+              {productoFiltro === 'TODOS' ? (
+                <>
+                  <strong className="text-[#0D0D0D]">{resumenFiltrado.length}</strong> productos
+                </>
+              ) : (
+                <>
+                  <strong className="text-[#0D0D0D]">{detalleProductoSeleccionado.length}</strong> movimientos
+                </>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="text-[11px] text-slate-500">
-          {productoFiltro === 'TODOS' ? (
-            <>
-              <strong>{resumenFiltrado.length}</strong> productos
-            </>
-          ) : (
-            <>
-              <strong>{detalleProductoSeleccionado.length}</strong> movimientos registrados
-            </>
-          )}
-        </div>
-      </div>
-
-      <div className="p-4 max-w-7xl w-full mx-auto space-y-4">
         {/* === MODO 1: LISTADO GENERAL CONSOLIDADO (1 LÍNEA POR PRODUCTO) === */}
         {productoFiltro === 'TODOS' ? (
-          <div className="bg-white border border-slate-200 rounded-xs shadow-2xs overflow-x-auto">
-            <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11px] text-slate-500">
+          <div className="roal-card overflow-x-auto">
+            <div className="px-4 py-2.5 bg-[#F2F2F2]/60 border-b border-neutral-100 text-[11px] text-neutral-500">
               Cada producto se muestra en una sola línea con su último ajuste en Compra, Estación 33 y Venta Normal. Haz clic en un producto para ver su gráfica y bitácora completa.
             </div>
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 font-semibold">
-                  <th className="py-2.5 px-3">Último cambio</th>
-                  <th className="py-2.5 px-3">Producto</th>
-                  <th className="py-2.5 px-3 text-right text-[#714B67]">Compra (Costo)</th>
-                  <th className="py-2.5 px-3 text-right text-amber-700">Estación 33</th>
-                  <th className="py-2.5 px-3 text-right text-[#017E84]">Venta Normal</th>
-                  <th className="py-2.5 px-3 text-right">Margen E33 / Venta</th>
-                  <th className="py-2.5 px-3">Historial / Usuario</th>
+                <tr className="border-b border-neutral-100 text-neutral-500 font-semibold">
+                  <th className="py-3 px-4">Último cambio</th>
+                  <th className="py-3 px-4">Producto</th>
+                  <th className="py-3 px-4 text-right text-[#0D0D0D]">Compra (Costo)</th>
+                  <th className="py-3 px-4 text-right text-[#BF8B2A]">Estación 33</th>
+                  <th className="py-3 px-4 text-right text-emerald-700">Venta Normal</th>
+                  <th className="py-3 px-4 text-right">Margen E33 / Venta</th>
+                  <th className="py-3 px-4">Historial / Usuario</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

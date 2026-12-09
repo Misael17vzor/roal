@@ -82,7 +82,10 @@ export const inventarioService = {
 
   async guardarProducto(payload: Partial<Producto>, id?: number) {
     const { perfil } = await this.obtenerSesionYPerfil();
-    let payloadSeguro: Partial<Producto> = { ...payload };
+    const { stock_actual: _stockActual, ...sinStock } = payload;
+    void _stockActual;
+
+    let payloadSeguro: Partial<Producto> = { ...sinStock };
 
     if (perfil?.rol !== 'admin') {
       const {
@@ -90,19 +93,17 @@ export const inventarioService = {
         precio_est33: _precio33,
         precio_otros: _precioOtros,
         precio_venta: _precioVenta,
-        stock_actual: _stockActual,
         ...resto
       } = payloadSeguro;
       void _costo;
       void _precio33;
       void _precioOtros;
       void _precioVenta;
-      void _stockActual;
       payloadSeguro = resto;
     }
 
     if (id) return supabase.from('productos').update(payloadSeguro).eq('id', id);
-    return supabase.from('productos').insert([payloadSeguro]);
+    return supabase.from('productos').insert([{ ...payloadSeguro, stock_actual: 0 }]);
   },
 
   async eliminarProducto(id: number) {

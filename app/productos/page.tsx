@@ -1,6 +1,8 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   finalizarCargaGlobal,
   guardarCache,
@@ -25,12 +27,12 @@ const FORM_INICIAL = {
   costo: '0',
   precio_est33: '0',
   precio_otros: '0',
-  stock_actual: '0',
   stock_minimo: '0',
   descripcion: '',
 };
 
 function ProductosContenido() {
+  const router = useRouter();
   const [perfil, setPerfil] = useState<Perfil | null>(() => obtenerCache<Perfil>('perfil_actual'));
   const [productos, setProductos] = useState<Producto[]>(
     () => obtenerCache<Producto[]>('productos') || []
@@ -41,6 +43,7 @@ function ProductosContenido() {
   const [guardando, setGuardando] = useState(false);
 
   const esAdmin = perfil?.rol === 'admin';
+  const esStaff = perfil?.rol === 'admin' || perfil?.rol === 'almacenista';
 
   const [vista, setVista] = useState<'lista' | 'ficha'>('lista');
   const [productoEditando, setProductoEditando] = useState<Producto | null>(null);
@@ -136,7 +139,6 @@ function ProductosContenido() {
       costo: String(prod.costo ?? 0),
       precio_est33: String(prod.precio_est33 ?? prod.precio_venta ?? 0),
       precio_otros: String(prod.precio_otros ?? prod.precio_venta ?? 0),
-      stock_actual: String(prod.stock_actual ?? 0),
       stock_minimo: String(prod.stock_minimo ?? 0),
       descripcion: prod.descripcion || '',
     });
@@ -171,7 +173,6 @@ function ProductosContenido() {
               precio_est33: precio33,
               precio_otros: precioExt,
               precio_venta: precio33,
-              stock_actual: parseFloat(form.stock_actual) || 0,
             }
           : {}),
       };
@@ -325,6 +326,26 @@ function ProductosContenido() {
   // =========================================================================
   // VISTA 2: FICHA DE PRODUCTO ESTILO SAAS MODERNO
   // =========================================================================
+  if (!cargando && perfil && !esStaff) {
+    return (
+      <div className="min-h-screen bg-[#F2F2F2] p-6">
+        <div className="max-w-lg mx-auto roal-card p-6 text-xs space-y-3">
+          <div className="font-bold text-rose-600 text-sm">Acceso restringido</div>
+          <p className="text-neutral-600">
+            Tu cuenta solo tiene acceso al portal de pedidos.
+          </p>
+          <button
+            type="button"
+            onClick={() => router.push('/pedidos')}
+            className="roal-btn-primary px-4 py-2 cursor-pointer"
+          >
+            Ir a Levantar Pedido
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (vista === 'ficha') {
     return (
       <div className="min-h-screen bg-[#F2F2F2] text-[#0D0D0D]">
@@ -400,7 +421,7 @@ function ProductosContenido() {
 
             {!esAdmin && (
               <div className="bg-[#F2CA50]/20 border border-[#BF8B2A]/40 rounded-xl px-4 py-2.5 text-xs text-[#0D0D0D]">
-                Modo Almacenista: solo un <strong>administrador</strong> puede modificar costos, tarifas de venta o realizar ajustes manuales de stock.
+                Modo Almacenista: solo un <strong>administrador</strong> puede modificar costos o tarifas de venta.
               </div>
             )}
 
@@ -572,45 +593,22 @@ function ProductosContenido() {
             )}
 
             {tabFicha === 'inventario' && (
-              <div className="grid md:grid-cols-2 gap-6 text-xs">
-                <div>
-                  <label
-                    htmlFor="prod-proveedor"
-                    className="block font-semibold text-[#0D0D0D] mb-1.5"
-                  >
-                    Proveedor habitual
-                  </label>
-                  <input
-                    id="prod-proveedor"
-                    type="text"
-                    placeholder="Nombre del proveedor…"
-                    value={form.proveedor}
-                    onChange={(e) => setForm({ ...form, proveedor: e.target.value })}
-                    className="w-full border border-neutral-200 rounded-xl px-3.5 py-2.5 text-[#0D0D0D] focus-visible:border-[#BF8B2A] focus-visible:outline-none"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-4 text-xs">
+                <div className="grid md:grid-cols-2 gap-6">
                   <div>
                     <label
-                      htmlFor="prod-stock-actual"
+                      htmlFor="prod-proveedor"
                       className="block font-semibold text-[#0D0D0D] mb-1.5"
                     >
-                      Stock a la mano
+                      Proveedor habitual
                     </label>
                     <input
-                      id="prod-stock-actual"
-                      type="number"
-                      step="0.01"
-                      disabled={!esAdmin}
-                      readOnly={!esAdmin}
-                      value={form.stock_actual}
-                      onChange={(e) => setForm({ ...form, stock_actual: e.target.value })}
-                      className={`w-full border border-neutral-200 rounded-xl px-3.5 py-2.5 font-semibold tabular-nums focus-visible:outline-none ${
-                        esAdmin
-                          ? 'bg-[#FEFEFE] text-[#0D0D0D] focus-visible:border-[#BF8B2A]'
-                          : 'bg-[#F2F2F2] text-neutral-400 cursor-not-allowed'
-                      }`}
+                      id="prod-proveedor"
+                      type="text"
+                      placeholder="Nombre del proveedor…"
+                      value={form.proveedor}
+                      onChange={(e) => setForm({ ...form, proveedor: e.target.value })}
+                      className="w-full border border-neutral-200 rounded-xl px-3.5 py-2.5 text-[#0D0D0D] focus-visible:border-[#BF8B2A] focus-visible:outline-none"
                     />
                   </div>
 
@@ -631,6 +629,20 @@ function ProductosContenido() {
                       className="w-full border border-neutral-200 rounded-xl px-3.5 py-2.5 tabular-nums text-[#0D0D0D] focus-visible:border-[#BF8B2A] focus-visible:outline-none"
                     />
                   </div>
+                </div>
+
+                <div className="bg-[#F8F8F6] border border-neutral-200 rounded-xl px-4 py-3 text-xs text-neutral-600 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Las existencias no se editan desde la ficha del producto; todo cambio de stock debe hacerse mediante <strong>Recepciones</strong> o <strong>Ajuste de inventario</strong> para registrar motivo y firma.
+                  </span>
+                  {esAdmin && (
+                    <Link
+                      href="/operaciones/ajustes"
+                      className="font-semibold text-[#0D0D0D] underline decoration-[#BF8B2A] underline-offset-4 hover:text-[#BF8B2A] shrink-0"
+                    >
+                      Ir a Ajuste de inventario →
+                    </Link>
+                  )}
                 </div>
               </div>
             )}
