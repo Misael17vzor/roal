@@ -2,6 +2,14 @@
 
 import { useEffect, useState, use, useRef, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  finalizarCargaGlobal,
+  guardarCache,
+  iniciarCargaGlobal,
+  invalidarCache,
+  obtenerCache,
+} from '../../../lib/cache';
+import { SkeletonFilasTabla, SkeletonListaCompacta } from '../../../components/SkeletonTabla';
 import { inventarioService } from '../../../services/stockService';
 import { notificarStaffPorWhatsApp } from '../../../lib/whatsapp';
 import {
@@ -11,6 +19,62 @@ import {
   Producto,
   Transferencia,
 } from '../../../types/stock';
+
+interface CacheOperacionDetalle {
+  transferencia: Transferencia;
+  lineas: LineaTransferencia[];
+  mensajes: MensajeChatter[];
+}
+
+function construirMapasLineas(
+  lineas: LineaTransferencia[],
+  transferencia: Transferencia | null
+) {
+  const demandas: Record<number, string> = {};
+  const cantidades: Record<number, string> = {};
+  const costos: Record<number, string> = {};
+  const precios: Record<number, string> = {};
+
+  lineas.forEach((l) => {
+    demandas[l.id] = String(l.demanda ?? 0);
+    const valReal =
+      l.cantidad_real !== null && l.cantidad_real !== undefined ? l.cantidad_real : l.demanda;
+    cantidades[l.id] = String(valReal);
+
+    const costoInicial =
+      l.costo_unitario !== null && l.costo_unitario !== undefined && Number(l.costo_unitario) > 0
+        ? l.costo_unitario
+        : l.productos?.costo ?? 0;
+    costos[l.id] = String(costoInicial);
+
+    const precioSegunTipo =
+      transferencia?.tipo_cliente === 'EXTERNO'
+        ? l.productos?.precio_otros ?? 0
+        : l.productos?.precio_est33 ?? 0;
+    const precioInicial =
+      l.precio_unitario !== null &&
+      l.precio_unitario !== undefined &&
+      Number(l.precio_unitario) > 0
+        ? l.precio_unitario
+        : precioSegunTipo;
+    precios[l.id] = String(precioInicial);
+  });
+
+  return { demandas, cantidades, costos, precios };
+}
+
+function construirCabeceraInicial(t: Transferencia | null) {
+  return {
+    contacto: t?.contacto || '',
+    fecha_programada: t?.fecha_programada ? t.fecha_programada.slice(0, 16) : '',
+    documento_origen: t?.documento_origen || '',
+    nota: t?.nota || '',
+    firma_entrega_nombre: t?.firma_entrega_nombre || '',
+    firma_entrega_data: t?.firma_entrega_data || '',
+    firma_recibe_nombre: t?.firma_recibe_nombre || '',
+    firma_recibe_data: t?.firma_recibe_data || '',
+  };
+}
 
 function PadFirma({
   titulo,
@@ -283,104 +347,87 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
   const { id } = use(params);
   const transferenciaId = Number(id);
   const router = useRouter();
+  const claveCache = `operacion_${transferenciaId}`;
+  const cacheInicial =
+    !Number.isNaN(transferenciaId) && transferenciaId > 0
+      ? obtenerCache<CacheOperacionDetalle>(claveCache)
+      : null;
+  const mapasIniciales = construirMapasLineas(
+    cacheInicial?.lineas || [],
+    cacheInicial?.transferencia || null
+  );
 
-  const [cargando, setCargando] = useState(true);
+  const [cargando, setCargando] = useState(() => !cacheInicial);
   const [validando, setValidando] = useState(false);
   const [errorCarga, setErrorCarga] = useState('');
-  const [perfil, setPerfil] = useState<Perfil | null>(null);
-  const [transferencia, setTransferencia] = useState<Transferencia | null>(null);
-  const [lineas, setLineas] = useState<LineaTransferencia[]>([]);
+  const [perfil, setPerfil] = useState<Perfil | null>(() => obtenerCache<Perfil>('perfil_actual'));
+  const [transferencia, setTransferencia] = useState<Transferencia | null>(
+    () => cacheInicial?.transferencia || null
+  );
+  const [lineas, setLineas] = useState<LineaTransferencia[]>(() => cacheInicial?.lineas || []);
 
-  const [demandasEditables, setDemandasEditables] = useState<Record<number, string>>({});
-  const [cantidadesEditables, setCantidadesEditables] = useState<Record<number, string>>({});
-  const [costosEditables, setCostosEditables] = useState<Record<number, string>>({});
-  const [preciosEditables, setPreciosEditables] = useState<Record<number, string>>({});
+  const [demandasEditables, setDemandasEditables] = useState<Record<number, string>>(
+    () => mapasIniciales.demandas
+  );
+  const [cantidadesEditables, setCantidadesEditables] = useState<Record<number, string>>(
+    () => mapasIniciales.cantidades
+  );
+  const [costosEditables, setCostosEditables] = useState<Record<number, string>>(
+    () => mapasIniciales.costos
+  );
+  const [preciosEditables, setPreciosEditables] = useState<Record<number, string>>(
+    () => mapasIniciales.precios
+  );
 
   const [agregandoLinea, setAgregandoLinea] = useState(false);
   const [demandaNuevaLinea, setDemandaNuevaLinea] = useState('1');
 
-  const [mensajes, setMensajes] = useState<MensajeChatter[]>([]);
-  const [productos, setProductos] = useState<Producto[]>([]);
+  const [mensajes, setMensajes] = useState<MensajeChatter[]>(() => cacheInicial?.mensajes || []);
+  const [productos, setProductos] = useState<Producto[]>(
+    () => obtenerCache<Producto[]>('productos') || []
+  );
 
-  const [cabecera, setCabecera] = useState({
-    contacto: '',
-    fecha_programada: '',
-    documento_origen: '',
-    nota: '',
-    firma_entrega_nombre: '',
-    firma_entrega_data: '',
-    firma_recibe_nombre: '',
-    firma_recibe_data: '',
-  });
+  const [cabecera, setCabecera] = useState(() =>
+    construirCabeceraInicial(cacheInicial?.transferencia || null)
+  );
 
   const [tab, setTab] = useState<'operaciones' | 'adicional' | 'nota'>('operaciones');
   const [modoChatter, setModoChatter] = useState<'ninguno' | 'mensaje' | 'nota'>('ninguno');
   const [textoChatter, setTextoChatter] = useState('');
 
   const cargarFicha = async (silencioso = false) => {
+    iniciarCargaGlobal();
     try {
-      if (!silencioso) setCargando(true);
+      if (!silencioso && !obtenerCache<CacheOperacionDetalle>(claveCache)) {
+        setCargando(true);
+      }
       setErrorCarga('');
-      const [{ perfil }, datos, prods] = await Promise.all([
+      const [{ perfil: p }, datos, prods] = await Promise.all([
         inventarioService.obtenerSesionYPerfil(),
         inventarioService.obtenerTransferenciaPorId(transferenciaId),
         inventarioService.listarProductos(),
       ]);
 
-      setPerfil(perfil);
+      setPerfil(p);
       setProductos(prods);
       setLineas(datos.lineas);
+      if (p) guardarCache('perfil_actual', p);
+      guardarCache('productos', prods);
 
-      const mapaDemandas: Record<number, string> = {};
-      const mapaCantidades: Record<number, string> = {};
-      const mapaCostos: Record<number, string> = {};
-      const mapaPrecios: Record<number, string> = {};
-
-      datos.lineas.forEach((l) => {
-        mapaDemandas[l.id] = String(l.demanda ?? 0);
-        const valReal =
-          l.cantidad_real !== null && l.cantidad_real !== undefined ? l.cantidad_real : l.demanda;
-        mapaCantidades[l.id] = String(valReal);
-
-        const costoInicial =
-          l.costo_unitario !== null && l.costo_unitario !== undefined && Number(l.costo_unitario) > 0
-            ? l.costo_unitario
-            : l.productos?.costo ?? 0;
-        mapaCostos[l.id] = String(costoInicial);
-
-        const precioSegunTipo =
-          datos.transferencia?.tipo_cliente === 'EXTERNO'
-            ? l.productos?.precio_otros ?? 0
-            : l.productos?.precio_est33 ?? 0;
-        const precioInicial =
-          l.precio_unitario !== null &&
-          l.precio_unitario !== undefined &&
-          Number(l.precio_unitario) > 0
-            ? l.precio_unitario
-            : precioSegunTipo;
-        mapaPrecios[l.id] = String(precioInicial);
-      });
-
-      setDemandasEditables(mapaDemandas);
-      setCantidadesEditables(mapaCantidades);
-      setCostosEditables(mapaCostos);
-      setPreciosEditables(mapaPrecios);
-
+      const mapas = construirMapasLineas(datos.lineas, datos.transferencia);
+      setDemandasEditables(mapas.demandas);
+      setCantidadesEditables(mapas.cantidades);
+      setCostosEditables(mapas.costos);
+      setPreciosEditables(mapas.precios);
       setMensajes(datos.mensajes);
 
       if (datos.transferencia) {
         setTransferencia(datos.transferencia);
-        setCabecera({
-          contacto: datos.transferencia.contacto || '',
-          fecha_programada: datos.transferencia.fecha_programada
-            ? datos.transferencia.fecha_programada.slice(0, 16)
-            : '',
-          documento_origen: datos.transferencia.documento_origen || '',
-          nota: datos.transferencia.nota || '',
-          firma_entrega_nombre: datos.transferencia.firma_entrega_nombre || '',
-          firma_entrega_data: datos.transferencia.firma_entrega_data || '',
-          firma_recibe_nombre: datos.transferencia.firma_recibe_nombre || '',
-          firma_recibe_data: datos.transferencia.firma_recibe_data || '',
+        setCabecera(construirCabeceraInicial(datos.transferencia));
+        guardarCache<CacheOperacionDetalle>(claveCache, {
+          transferencia: datos.transferencia,
+          lineas: datos.lineas,
+          mensajes: datos.mensajes,
         });
       } else {
         setErrorCarga('No se encontró el documento solicitado.');
@@ -390,6 +437,7 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
       setErrorCarga('Error al conectar con la base de datos.');
     } finally {
       if (!silencioso) setCargando(false);
+      finalizarCargaGlobal();
     }
   };
 
@@ -406,19 +454,25 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
     if (!transferencia || transferencia.estado === 'Hecho' || transferencia.estado === 'Cancelado') {
       return;
     }
-    const datosActuales = { ...cabecera, ...overrides };
-    await inventarioService.actualizarTransferencia(transferencia.id, {
-      contacto: datosActuales.contacto,
-      fecha_programada: datosActuales.fecha_programada
-        ? new Date(datosActuales.fecha_programada).toISOString()
-        : new Date().toISOString(),
-      documento_origen: datosActuales.documento_origen,
-      nota: datosActuales.nota,
-      firma_entrega_nombre: datosActuales.firma_entrega_nombre,
-      firma_entrega_data: datosActuales.firma_entrega_data,
-      firma_recibe_nombre: datosActuales.firma_recibe_nombre,
-      firma_recibe_data: datosActuales.firma_recibe_data,
-    });
+    iniciarCargaGlobal();
+    try {
+      const datosActuales = { ...cabecera, ...overrides };
+      await inventarioService.actualizarTransferencia(transferencia.id, {
+        contacto: datosActuales.contacto,
+        fecha_programada: datosActuales.fecha_programada
+          ? new Date(datosActuales.fecha_programada).toISOString()
+          : new Date().toISOString(),
+        documento_origen: datosActuales.documento_origen,
+        nota: datosActuales.nota,
+        firma_entrega_nombre: datosActuales.firma_entrega_nombre,
+        firma_entrega_data: datosActuales.firma_entrega_data,
+        firma_recibe_nombre: datosActuales.firma_recibe_nombre,
+        firma_recibe_data: datosActuales.firma_recibe_data,
+      });
+      invalidarCache(claveCache, 'operaciones*', 'pedidos_recientes');
+    } finally {
+      finalizarCargaGlobal();
+    }
   };
 
   const handleCambiarTipoCliente = async (nuevoTipo: 'ESTACION_33' | 'EXTERNO') => {
@@ -426,25 +480,31 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
       return;
     }
 
-    await inventarioService.actualizarTransferencia(transferencia.id, {
-      tipo_cliente: nuevoTipo,
-    });
+    iniciarCargaGlobal();
+    try {
+      await inventarioService.actualizarTransferencia(transferencia.id, {
+        tipo_cliente: nuevoTipo,
+      });
 
-    const nuevosPrecios: Record<number, string> = {};
-    for (const l of lineas) {
-      const prod = productos.find((p) => p.id === l.producto_id);
-      const precioAplicar =
-        nuevoTipo === 'ESTACION_33'
-          ? Number(prod?.precio_est33 ?? l.productos?.precio_est33 ?? 0)
-          : Number(prod?.precio_otros ?? l.productos?.precio_otros ?? 0);
+      const nuevosPrecios: Record<number, string> = {};
+      for (const l of lineas) {
+        const prod = productos.find((p) => p.id === l.producto_id);
+        const precioAplicar =
+          nuevoTipo === 'ESTACION_33'
+            ? Number(prod?.precio_est33 ?? l.productos?.precio_est33 ?? 0)
+            : Number(prod?.precio_otros ?? l.productos?.precio_otros ?? 0);
 
-      nuevosPrecios[l.id] = String(precioAplicar);
-      await inventarioService.actualizarLinea(l.id, { precio_unitario: precioAplicar });
+        nuevosPrecios[l.id] = String(precioAplicar);
+        await inventarioService.actualizarLinea(l.id, { precio_unitario: precioAplicar });
+      }
+
+      setPreciosEditables(nuevosPrecios);
+      setTransferencia({ ...transferencia, tipo_cliente: nuevoTipo });
+      invalidarCache(claveCache, 'operaciones*', 'movimientos_reporte');
+      await cargarFicha(true);
+    } finally {
+      finalizarCargaGlobal();
     }
-
-    setPreciosEditables(nuevosPrecios);
-    setTransferencia({ ...transferencia, tipo_cliente: nuevoTipo });
-    await cargarFicha(true);
   };
 
   const handleSeleccionarProductoNuevo = async (prod: Producto) => {
@@ -456,23 +516,29 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
         ? Number(prod.precio_otros ?? prod.precio_venta ?? 0)
         : Number(prod.precio_est33 ?? prod.precio_venta ?? 0);
 
-    const { error } = await inventarioService.agregarLinea(
-      transferencia.id,
-      prod.id,
-      demandaNum,
-      demandaNum,
-      costoActual,
-      precioSegunTarifa
-    );
+    iniciarCargaGlobal();
+    try {
+      const { error } = await inventarioService.agregarLinea(
+        transferencia.id,
+        prod.id,
+        demandaNum,
+        demandaNum,
+        costoActual,
+        precioSegunTarifa
+      );
 
-    if (error) {
-      alert('Error al agregar producto: ' + error.message);
-      return;
+      if (error) {
+        alert('Error al agregar producto: ' + error.message);
+        return;
+      }
+
+      setDemandaNuevaLinea('1');
+      setAgregandoLinea(false);
+      invalidarCache(claveCache, `pedido_lineas_${transferencia.id}`, 'movimientos_reporte');
+      await cargarFicha(true);
+    } finally {
+      finalizarCargaGlobal();
     }
-
-    setDemandaNuevaLinea('1');
-    setAgregandoLinea(false);
-    await cargarFicha(true);
   };
 
   const handleCambiarProductoEnLinea = async (lineaId: number, prod: Producto) => {
@@ -505,12 +571,18 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
     setCostosEditables((prev) => ({ ...prev, [lineaId]: String(costoProd) }));
     setPreciosEditables((prev) => ({ ...prev, [lineaId]: String(precioProd) }));
 
-    await inventarioService.actualizarLinea(lineaId, {
-      producto_id: prod.id,
-      costo_unitario: costoProd,
-      precio_unitario: precioProd,
-    });
-    await cargarFicha(true);
+    iniciarCargaGlobal();
+    try {
+      await inventarioService.actualizarLinea(lineaId, {
+        producto_id: prod.id,
+        costo_unitario: costoProd,
+        precio_unitario: precioProd,
+      });
+      invalidarCache(claveCache, `pedido_lineas_${transferenciaId}`, 'movimientos_reporte');
+      await cargarFicha(true);
+    } finally {
+      finalizarCargaGlobal();
+    }
   };
 
   const guardarDemandaLineaEnBD = async (lineaId: number) => {
@@ -526,10 +598,16 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
       )
     );
 
-    await inventarioService.actualizarLinea(lineaId, {
-      demanda: valorFinal,
-      cantidad_real: valorFinal,
-    });
+    iniciarCargaGlobal();
+    try {
+      await inventarioService.actualizarLinea(lineaId, {
+        demanda: valorFinal,
+        cantidad_real: valorFinal,
+      });
+      invalidarCache(claveCache, `pedido_lineas_${transferenciaId}`, 'movimientos_reporte');
+    } finally {
+      finalizarCargaGlobal();
+    }
   };
 
   const guardarCantidadLineaEnBD = async (lineaId: number) => {
@@ -542,7 +620,13 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
       prev.map((l) => (l.id === lineaId ? { ...l, cantidad_real: valorFinal } : l))
     );
 
-    await inventarioService.actualizarCantidadLinea(lineaId, valorFinal);
+    iniciarCargaGlobal();
+    try {
+      await inventarioService.actualizarCantidadLinea(lineaId, valorFinal);
+      invalidarCache(claveCache, `pedido_lineas_${transferenciaId}`, 'movimientos_reporte');
+    } finally {
+      finalizarCargaGlobal();
+    }
   };
 
   const guardarCostoLineaEnBD = async (lineaId: number) => {
@@ -555,7 +639,13 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
       prev.map((l) => (l.id === lineaId ? { ...l, costo_unitario: costoFinal } : l))
     );
 
-    await inventarioService.actualizarLinea(lineaId, { costo_unitario: costoFinal });
+    iniciarCargaGlobal();
+    try {
+      await inventarioService.actualizarLinea(lineaId, { costo_unitario: costoFinal });
+      invalidarCache(claveCache, 'movimientos_reporte');
+    } finally {
+      finalizarCargaGlobal();
+    }
   };
 
   const guardarPrecioLineaEnBD = async (lineaId: number) => {
@@ -568,17 +658,30 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
       prev.map((l) => (l.id === lineaId ? { ...l, precio_unitario: precioFinal } : l))
     );
 
-    await inventarioService.actualizarLinea(lineaId, { precio_unitario: precioFinal });
+    iniciarCargaGlobal();
+    try {
+      await inventarioService.actualizarLinea(lineaId, { precio_unitario: precioFinal });
+      invalidarCache(claveCache, `pedido_lineas_${transferenciaId}`, 'movimientos_reporte');
+    } finally {
+      finalizarCargaGlobal();
+    }
   };
 
   const handleEliminarLinea = async (lineaId: number) => {
-    await inventarioService.eliminarLinea(lineaId);
-    await cargarFicha(true);
+    iniciarCargaGlobal();
+    try {
+      await inventarioService.eliminarLinea(lineaId);
+      invalidarCache(claveCache, `pedido_lineas_${transferenciaId}`, 'movimientos_reporte');
+      await cargarFicha(true);
+    } finally {
+      finalizarCargaGlobal();
+    }
   };
 
   const cambiarEstado = async (nuevoEstado: 'Disponible' | 'Hecho' | 'Cancelado') => {
     if (!transferencia || validando) return;
 
+    iniciarCargaGlobal();
     try {
       setValidando(true);
 
@@ -718,9 +821,19 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
         true
       );
 
+      invalidarCache(
+        claveCache,
+        `pedido_lineas_${transferencia.id}`,
+        'operaciones*',
+        'pedidos_recientes',
+        'movimientos_reporte',
+        ...(nuevoEstado === 'Hecho' ? ['productos', 'historial_precios'] : [])
+      );
+
       await cargarFicha();
     } finally {
       setValidando(false);
+      finalizarCargaGlobal();
     }
   };
 
@@ -728,37 +841,45 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
     e.preventDefault();
     if (!transferencia || !textoChatter.trim()) return;
 
-    await inventarioService.agregarMensaje(
-      transferencia.id,
-      perfil?.nombre || perfil?.email || 'Usuario',
-      textoChatter.trim(),
-      modoChatter === 'nota'
-    );
+    iniciarCargaGlobal();
+    try {
+      await inventarioService.agregarMensaje(
+        transferencia.id,
+        perfil?.nombre || perfil?.email || 'Usuario',
+        textoChatter.trim(),
+        modoChatter === 'nota'
+      );
 
-    setTextoChatter('');
-    setModoChatter('ninguno');
-    await cargarFicha(true);
+      setTextoChatter('');
+      setModoChatter('ninguno');
+      invalidarCache(claveCache);
+      await cargarFicha(true);
+    } finally {
+      finalizarCargaGlobal();
+    }
   };
 
   const handleNuevaDesdeFicha = async () => {
     if (!transferencia) return;
-    const { user, perfil: perfilActual } = await inventarioService.obtenerSesionYPerfil();
-    const email = perfilActual?.email || user?.email;
-    if (!email) return;
+    iniciarCargaGlobal();
+    try {
+      const { user, perfil: perfilActual } = await inventarioService.obtenerSesionYPerfil();
+      const email = perfilActual?.email || user?.email;
+      if (!email) return;
 
-    const { data } = await inventarioService.crearTransferencia(
-      transferencia.tipo,
-      email,
-      perfilActual?.nombre || email
-    );
-    if (data) router.push(`/operaciones/${data.id}`);
+      const { data } = await inventarioService.crearTransferencia(
+        transferencia.tipo,
+        email,
+        perfilActual?.nombre || email
+      );
+      invalidarCache('operaciones*', 'pedidos_recientes', 'movimientos_reporte');
+      if (data) router.push(`/operaciones/${data.id}`);
+    } finally {
+      finalizarCargaGlobal();
+    }
   };
 
-  if (cargando) {
-    return <div className="p-6 text-xs text-slate-500">Cargando documento...</div>;
-  }
-
-  if (errorCarga || !transferencia) {
+  if (errorCarga || (!cargando && !transferencia)) {
     return (
       <div className="p-6 text-xs space-y-2">
         <p className="text-red-600 font-medium">{errorCarga || 'Documento no disponible.'}</p>
@@ -769,13 +890,14 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
     );
   }
 
-  const esEntrada = transferencia.tipo === 'ENTRADA';
-  const esBorrador = transferencia.estado === 'Borrador';
-  const esDisponible = transferencia.estado === 'Disponible';
-  const esSoloLectura = transferencia.estado === 'Hecho' || transferencia.estado === 'Cancelado';
+  const esEntrada = transferencia?.tipo === 'ENTRADA';
+  const esBorrador = transferencia?.estado === 'Borrador';
+  const esDisponible = transferencia?.estado === 'Disponible';
+  const esSoloLectura =
+    !transferencia || transferencia.estado === 'Hecho' || transferencia.estado === 'Cancelado';
 
   const mostrarCantidadRealYFirmas =
-    transferencia.estado === 'Disponible' || transferencia.estado === 'Hecho';
+    transferencia?.estado === 'Disponible' || transferencia?.estado === 'Hecho';
 
   const firmasCompletas =
     Boolean(cabecera.firma_entrega_data) &&
@@ -808,13 +930,19 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
               </button>
               <span className="text-slate-400">/</span>
               <button
-                onClick={() => router.push(`/operaciones?tipo=${transferencia.tipo}`)}
+                onClick={() =>
+                  router.push(
+                    transferencia ? `/operaciones?tipo=${transferencia.tipo}` : '/operaciones'
+                  )
+                }
                 className="text-[#017E84] hover:underline"
               >
                 {esEntrada ? 'Recepciones' : 'Órdenes de entrega'}
               </button>
             </div>
-            <div className="font-semibold text-slate-800 text-sm">{transferencia.folio}</div>
+            <div className="font-semibold text-slate-800 text-sm">
+              {transferencia?.folio || `Operación #${transferenciaId}`}
+            </div>
           </div>
         </div>
 
@@ -871,7 +999,7 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
 
         <div className="flex items-center text-xs border border-slate-300 rounded-xs overflow-hidden bg-slate-50">
           {(['Borrador', 'Disponible', 'Hecho'] as const).map((est, idx) => {
-            const activo = transferencia.estado === est;
+            const activo = transferencia?.estado === est;
             return (
               <div
                 key={est}
@@ -892,9 +1020,11 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
         <div className="lg:col-span-2 p-4 print:col-span-3 print:p-0">
           <div className="bg-white border border-slate-200 rounded-xs shadow-2xs p-6 print:border-0 print:shadow-none">
             <div className="flex items-center justify-between mb-6">
-              <div className="text-2xl font-semibold text-slate-800">{transferencia.folio}</div>
+              <div className="text-2xl font-semibold text-slate-800">
+                {transferencia?.folio || `Operación #${transferenciaId}`}
+              </div>
               <span className="text-xs font-semibold px-2.5 py-1 rounded-xs bg-slate-100 text-slate-700">
-                {transferencia.estado}
+                {transferencia?.estado || 'Sincronizando...'}
               </span>
             </div>
 
@@ -931,7 +1061,7 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                         disabled={esSoloLectura}
                         onClick={() => handleCambiarTipoCliente('ESTACION_33')}
                         className={`px-2.5 py-1 rounded-xs font-semibold text-[11px] border ${
-                          (transferencia.tipo_cliente || 'ESTACION_33') === 'ESTACION_33'
+                          (transferencia?.tipo_cliente || 'ESTACION_33') === 'ESTACION_33'
                             ? 'bg-amber-600 text-white border-amber-600'
                             : 'bg-white text-slate-600 border-slate-300'
                         }`}
@@ -943,7 +1073,7 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                         disabled={esSoloLectura}
                         onClick={() => handleCambiarTipoCliente('EXTERNO')}
                         className={`px-2.5 py-1 rounded-xs font-semibold text-[11px] border ${
-                          transferencia.tipo_cliente === 'EXTERNO'
+                          transferencia?.tipo_cliente === 'EXTERNO'
                             ? 'bg-[#017E84] text-white border-[#017E84]'
                             : 'bg-white text-slate-600 border-slate-300'
                         }`}
@@ -1036,7 +1166,13 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {lineas.map((l) => {
+                    {cargando && lineas.length === 0 ? (
+                      <SkeletonFilasTabla
+                        columnas={mostrarCantidadRealYFirmas ? 5 : 4}
+                        filas={6}
+                      />
+                    ) : (
+                      lineas.map((l) => {
                       const etiquetaProducto = `[${l.productos?.codigo_barras || ''}] ${
                         l.productos?.nombre || ''
                       }`;
@@ -1207,7 +1343,8 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                           )}
                         </tr>
                       );
-                    })}
+                    })
+                    )}
 
                     {agregandoLinea && esBorrador && (
                       <tr className="bg-teal-50/30 print:hidden">
@@ -1280,11 +1417,13 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
             {tab === 'adicional' && (
               <div className="p-4 text-xs space-y-2 text-slate-600">
                 <div>
-                  <strong>Responsable:</strong> {transferencia.usuario_email}
+                  <strong>Responsable:</strong> {transferencia?.usuario_email || '-'}
                 </div>
                 <div>
                   <strong>Creado el:</strong>{' '}
-                  {new Date(transferencia.created_at).toLocaleString('es-MX')}
+                  {transferencia?.created_at
+                    ? new Date(transferencia.created_at).toLocaleString('es-MX')
+                    : '-'}
                 </div>
               </div>
             )}
@@ -1403,7 +1542,10 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
           )}
 
           <div className="mt-4 space-y-4 overflow-y-auto">
-            {mensajes.map((m) => (
+            {cargando && mensajes.length === 0 ? (
+              <SkeletonListaCompacta filas={4} />
+            ) : (
+              mensajes.map((m) => (
               <div key={m.id} className="flex items-start gap-2.5 text-xs">
                 <div className="w-7 h-7 rounded-xs bg-[#8e8d40] text-white font-bold flex items-center justify-center shrink-0 uppercase">
                   {m.autor[0]}
@@ -1429,7 +1571,8 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
                   </div>
                 </div>
               </div>
-            ))}
+            ))
+            )}
           </div>
         </div>
       </div>
@@ -1439,7 +1582,24 @@ function FichaTransferenciaContenido({ params }: { params: Promise<{ id: string 
 
 export default function FichaTransferenciaPage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Cargando documento...</div>}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
+          <div className="bg-white border-b border-slate-200 px-4 py-2 text-xs font-semibold text-slate-800">
+            Operaciones / Documento
+          </div>
+          <div className="p-4 max-w-5xl">
+            <div className="bg-white border border-slate-200 rounded-xs p-4">
+              <table className="w-full text-left text-xs">
+                <tbody className="divide-y divide-slate-100">
+                  <SkeletonFilasTabla columnas={4} filas={6} />
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      }
+    >
       <FichaTransferenciaContenido params={params} />
     </Suspense>
   );

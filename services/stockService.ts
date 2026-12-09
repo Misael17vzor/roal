@@ -24,6 +24,21 @@ export const CATEGORIAS_ROBLES = [
   '13 FRUTAS Y COMPLEMENTOS DE BARRA',
 ] as const;
 
+export const UNIDADES_MEDIDA_ROBLES = [
+  'Pza',
+  'Kg',
+  'gr',
+  'L',
+  'ml',
+  'Caja',
+  'Paquete',
+  'Costal',
+  'Cubeta',
+  'Bote',
+  'Bolsa',
+  'Rollo',
+] as const;
+
 export const inventarioService = {
   // === SESIÓN Y PERFILES ===
   async obtenerSesionYPerfil() {

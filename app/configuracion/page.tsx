@@ -1,7 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import {
+  finalizarCargaGlobal,
+  guardarCache,
+  iniciarCargaGlobal,
+  invalidarCache,
+  obtenerCache,
+} from '../../lib/cache';
 import type { RespuestaNotificacionWA } from '../../lib/whatsapp';
+import { SkeletonFilasTabla } from '../../components/SkeletonTabla';
 import { inventarioService } from '../../services/stockService';
 import { Perfil, RolUsuario } from '../../types/stock';
 
@@ -44,10 +52,16 @@ const FORM_VACIO = {
   rol: 'estacion33' as RolUsuario,
 };
 
-export default function ConfiguracionUsuariosPage() {
-  const [perfiles, setPerfiles] = useState<Perfil[]>([]);
-  const [perfilActual, setPerfilActual] = useState<Perfil | null>(null);
-  const [cargando, setCargando] = useState(true);
+function ConfiguracionUsuariosContenido() {
+  const [perfiles, setPerfiles] = useState<Perfil[]>(
+    () => obtenerCache<Perfil[]>('perfiles') || []
+  );
+  const [perfilActual, setPerfilActual] = useState<Perfil | null>(
+    () => obtenerCache<Perfil>('perfil_actual')
+  );
+  const [cargando, setCargando] = useState(
+    () => !(obtenerCache<Perfil[]>('perfiles') && obtenerCache<Perfil>('perfil_actual'))
+  );
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'err'; texto: string } | null>(null);
 
@@ -60,7 +74,9 @@ export default function ConfiguracionUsuariosPage() {
   const [eliminando, setEliminando] = useState(false);
 
   // Estado y pruebas de WhatsApp Cloud API
-  const [estadoWA, setEstadoWA] = useState<EstadoWhatsAppConfig | null>(null);
+  const [estadoWA, setEstadoWA] = useState<EstadoWhatsAppConfig | null>(
+    () => obtenerCache<EstadoWhatsAppConfig>('whatsapp_estado')
+  );
   const [probandoWA, setProbandoWA] = useState(false);
   const [resultadoPruebaWA, setResultadoPruebaWA] = useState<RespuestaNotificacionWA | null>(null);
 
@@ -69,12 +85,14 @@ export default function ConfiguracionUsuariosPage() {
       const res = await fetch('/api/whatsapp/notificar');
       const data = await res.json();
       if (res.ok && data.ok) {
-        setEstadoWA({
+        const estado: EstadoWhatsAppConfig = {
           configurado: Boolean(data.configurado),
           apiVersion: data.apiVersion || 'v25.0',
           phoneNumberId: data.phoneNumberId || null,
           destinatarios: data.destinatarios || [],
-        });
+        };
+        setEstadoWA(estado);
+        guardarCache('whatsapp_estado', estado);
       }
     } catch {
       // Silencioso si no responde
@@ -85,6 +103,7 @@ export default function ConfiguracionUsuariosPage() {
     if (probandoWA) return;
     setProbandoWA(true);
     setResultadoPruebaWA(null);
+    iniciarCargaGlobal();
     try {
       const res = await fetch('/api/whatsapp/notificar', {
         method: 'POST',
@@ -97,23 +116,31 @@ export default function ConfiguracionUsuariosPage() {
       setResultadoPruebaWA({ ok: false, error: 'Error de red al probar WhatsApp' });
     } finally {
       setProbandoWA(false);
+      finalizarCargaGlobal();
     }
   };
 
   const cargar = async () => {
-    setCargando(true);
-    const [{ perfil }, lista] = await Promise.all([
-      inventarioService.obtenerSesionYPerfil(),
-      inventarioService.listarPerfiles(),
-      cargarEstadoWA(),
-    ]);
-    setPerfilActual(perfil);
-    setPerfiles(lista);
-    setCargando(false);
+    iniciarCargaGlobal();
+    try {
+      const [{ perfil }, lista] = await Promise.all([
+        inventarioService.obtenerSesionYPerfil(),
+        inventarioService.listarPerfiles(),
+        cargarEstadoWA(),
+      ]);
+      setPerfilActual(perfil);
+      setPerfiles(lista);
+      if (perfil) guardarCache('perfil_actual', perfil);
+      guardarCache('perfiles', lista);
+    } finally {
+      setCargando(false);
+      finalizarCargaGlobal();
+    }
   };
 
   useEffect(() => {
-    cargar();
+    void cargar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const seleccionarParaEditar = (u: Perfil) => {
@@ -152,6 +179,7 @@ export default function ConfiguracionUsuariosPage() {
     }
 
     setGuardando(true);
+    iniciarCargaGlobal();
 
     try {
       const esEdicion = Boolean(editandoId);
@@ -179,11 +207,13 @@ export default function ConfiguracionUsuariosPage() {
 
       setEditandoId(null);
       setForm(FORM_VACIO);
+      invalidarCache('perfiles', 'whatsapp_estado');
       await cargar();
     } catch {
       setMensaje({ tipo: 'err', texto: 'Error de red al guardar los datos del usuario.' });
     } finally {
       setGuardando(false);
+      finalizarCargaGlobal();
     }
   };
 
@@ -192,6 +222,7 @@ export default function ConfiguracionUsuariosPage() {
 
     setEliminando(true);
     setMensaje(null);
+    iniciarCargaGlobal();
 
     try {
       const res = await fetch(`/api/admin/usuarios?id=${encodeURIComponent(usuarioAEliminar.id)}`, {
@@ -214,19 +245,17 @@ export default function ConfiguracionUsuariosPage() {
         texto: `Usuario "${usuarioAEliminar.nombre}" eliminado del sistema.`,
       });
       setUsuarioAEliminar(null);
+      invalidarCache('perfiles', 'whatsapp_estado');
       await cargar();
     } catch {
       setMensaje({ tipo: 'err', texto: 'Error de red al eliminar usuario.' });
     } finally {
       setEliminando(false);
+      finalizarCargaGlobal();
     }
   };
 
-  if (cargando) {
-    return <div className="p-6 text-xs text-slate-500">Cargando configuración...</div>;
-  }
-
-  if (perfilActual?.rol !== 'admin') {
+  if (!cargando && perfilActual?.rol !== 'admin') {
     return (
       <div className="p-6 text-xs text-red-600 font-semibold">
         Acceso restringido. Solo los administradores pueden gestionar usuarios.
@@ -473,7 +502,10 @@ export default function ConfiguracionUsuariosPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {perfiles.map((u) => {
+              {cargando && perfiles.length === 0 ? (
+                <SkeletonFilasTabla columnas={6} filas={8} />
+              ) : (
+                perfiles.map((u) => {
                 const infoRol = ETIQUETAS_ROL[u.rol] || ETIQUETAS_ROL.comprador;
                 const seleccionado = editandoId === u.id;
                 const esMiCuenta = perfilActual?.id === u.id;
@@ -522,7 +554,8 @@ export default function ConfiguracionUsuariosPage() {
                     </td>
                   </tr>
                 );
-              })}
+              })
+              )}
             </tbody>
           </table>
         </div>
@@ -626,5 +659,32 @@ export default function ConfiguracionUsuariosPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function ConfiguracionUsuariosPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
+          <div className="bg-white border-b border-slate-200 px-4 py-2.5">
+            <h1 className="text-sm font-semibold text-slate-800">
+              Configuración / Administración de Usuarios
+            </h1>
+          </div>
+          <div className="p-4 max-w-6xl mx-auto">
+            <div className="bg-white border border-slate-200 rounded-xs overflow-x-auto shadow-2xs">
+              <table className="w-full text-left text-xs">
+                <tbody className="divide-y divide-slate-100">
+                  <SkeletonFilasTabla columnas={6} filas={8} />
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      }
+    >
+      <ConfiguracionUsuariosContenido />
+    </Suspense>
   );
 }

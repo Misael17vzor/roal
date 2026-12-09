@@ -1,6 +1,13 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
+import {
+  finalizarCargaGlobal,
+  guardarCache,
+  iniciarCargaGlobal,
+  obtenerCache,
+} from '../../../lib/cache';
+import { SkeletonFilasTabla } from '../../../components/SkeletonTabla';
 import { inventarioService } from '../../../services/stockService';
 import { HistorialPrecio, Perfil, Producto } from '../../../types/stock';
 
@@ -23,10 +30,14 @@ interface ResumenProductoPrecio {
 }
 
 function HistorialPreciosContenido() {
-  const [perfil, setPerfil] = useState<Perfil | null>(null);
-  const [productos, setProductos] = useState<Producto[]>([]);
-  const [historial, setHistorial] = useState<HistorialPrecio[]>([]);
-  const [cargando, setCargando] = useState(true);
+  const [perfil, setPerfil] = useState<Perfil | null>(() => obtenerCache<Perfil>('perfil_actual'));
+  const [productos, setProductos] = useState<Producto[]>(
+    () => obtenerCache<Producto[]>('productos') || []
+  );
+  const [historial, setHistorial] = useState<HistorialPrecio[]>(
+    () => obtenerCache<HistorialPrecio[]>('historial_precios') || []
+  );
+  const [cargando, setCargando] = useState(() => !obtenerCache<HistorialPrecio[]>('historial_precios'));
 
   const [productoFiltro, setProductoFiltro] = useState<string>('TODOS');
   const [busqueda, setBusqueda] = useState('');
@@ -34,16 +45,24 @@ function HistorialPreciosContenido() {
 
   useEffect(() => {
     const cargar = async () => {
-      setCargando(true);
-      const [{ perfil: p }, prods, hist] = await Promise.all([
-        inventarioService.obtenerSesionYPerfil(),
-        inventarioService.listarProductos(),
-        inventarioService.listarHistorialPrecios(),
-      ]);
-      setPerfil(p);
-      setProductos(prods);
-      setHistorial(hist as HistorialPrecio[]);
-      setCargando(false);
+      iniciarCargaGlobal();
+      try {
+        const [{ perfil: p }, prods, hist] = await Promise.all([
+          inventarioService.obtenerSesionYPerfil(),
+          inventarioService.listarProductos(),
+          inventarioService.listarHistorialPrecios(),
+        ]);
+        const histTipado = hist as HistorialPrecio[];
+        setPerfil(p);
+        setProductos(prods);
+        setHistorial(histTipado);
+        if (p) guardarCache('perfil_actual', p);
+        guardarCache('productos', prods);
+        guardarCache('historial_precios', histTipado);
+      } finally {
+        setCargando(false);
+        finalizarCargaGlobal();
+      }
     };
     cargar();
   }, []);
@@ -299,11 +318,7 @@ function HistorialPreciosContenido() {
     );
   };
 
-  if (cargando) {
-    return <div className="p-6 text-xs text-slate-500">Cargando histórico de precios...</div>;
-  }
-
-  if (perfil?.rol !== 'admin') {
+  if (!cargando && perfil && perfil.rol !== 'admin') {
     return (
       <div className="p-6 text-xs text-red-600 font-semibold">
         Acceso restringido. Solo administradores pueden consultar el histórico de costos y precios.
@@ -440,7 +455,9 @@ function HistorialPreciosContenido() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {resumenFiltrado.length === 0 ? (
+                {cargando && historial.length === 0 ? (
+                  <SkeletonFilasTabla columnas={7} filas={8} />
+                ) : resumenFiltrado.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-8 text-center text-slate-400">
                       No hay productos con cambios registrados bajo este filtro.
@@ -683,7 +700,10 @@ function HistorialPreciosContenido() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {detalleProductoSeleccionado.map((h) => {
+                  {cargando && historial.length === 0 ? (
+                    <SkeletonFilasTabla columnas={7} filas={6} />
+                  ) : (
+                    detalleProductoSeleccionado.map((h) => {
                     const costo = Number(h.costo_nuevo || 0);
                     const e33 = Number(h.precio_est33_nuevo || 0);
                     const venta = Number(h.precio_otros_nuevo || 0);
@@ -735,7 +755,8 @@ function HistorialPreciosContenido() {
                         </td>
                       </tr>
                     );
-                  })}
+                  })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -748,7 +769,26 @@ function HistorialPreciosContenido() {
 
 export default function HistorialPreciosPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Cargando histórico...</div>}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
+          <div className="bg-white border-b border-slate-200 px-4 py-2.5 text-xs">
+            <h1 className="text-[15px] font-semibold text-slate-800">
+              Histórico de Precios (Compra, Venta y Estación 33)
+            </h1>
+          </div>
+          <div className="p-4 max-w-7xl w-full mx-auto">
+            <div className="bg-white border border-slate-200 rounded-xs shadow-2xs overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <tbody className="divide-y divide-slate-100">
+                  <SkeletonFilasTabla columnas={7} filas={8} />
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      }
+    >
       <HistorialPreciosContenido />
     </Suspense>
   );

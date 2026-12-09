@@ -3,6 +3,13 @@
 import { Fragment, Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
+import {
+  finalizarCargaGlobal,
+  guardarCache,
+  iniciarCargaGlobal,
+  obtenerCache,
+} from '../../lib/cache';
+import { SkeletonFilasTabla, SkeletonListaCompacta } from '../../components/SkeletonTabla';
 import { inventarioService } from '../../services/stockService';
 import { Perfil } from '../../types/stock';
 
@@ -104,9 +111,13 @@ function formatearMes(fechaIso?: string): string {
 
 function AnalisisMovimientosContenido() {
   const router = useRouter();
-  const [perfil, setPerfil] = useState<Perfil | null>(null);
-  const [movimientos, setMovimientos] = useState<MovimientoPlano[]>([]);
-  const [cargando, setCargando] = useState(true);
+  const [perfil, setPerfil] = useState<Perfil | null>(() => obtenerCache<Perfil>('perfil_actual'));
+  const [movimientos, setMovimientos] = useState<MovimientoPlano[]>(
+    () => obtenerCache<MovimientoPlano[]>('movimientos_reporte') || []
+  );
+  const [cargando, setCargando] = useState(
+    () => !obtenerCache<MovimientoPlano[]>('movimientos_reporte')
+  );
   const [fechaReferencia, setFechaReferencia] = useState<Date | null>(null);
 
   // Solo 2 vistas: Tabla dinámica y Gráfica (Barras o Pastel)
@@ -142,106 +153,111 @@ function AnalisisMovimientosContenido() {
 
   useEffect(() => {
     const cargarMovimientos = async () => {
-      setCargando(true);
-      const [{ perfil: p }, { data, error }] = await Promise.all([
-        inventarioService.obtenerSesionYPerfil(),
-        supabase
-          .from('transferencia_lineas')
-          .select(
-            `
-            id,
-            transferencia_id,
-            producto_id,
-            demanda,
-            cantidad_real,
-            costo_unitario,
-            precio_unitario,
-            productos (
-              nombre,
-              codigo_barras,
-              categoria,
-              unidad_medida,
-              costo,
-              precio_est33,
-              precio_otros
-            ),
-            transferencias!inner (
+      iniciarCargaGlobal();
+      try {
+        const [{ perfil: p }, { data, error }] = await Promise.all([
+          inventarioService.obtenerSesionYPerfil(),
+          supabase
+            .from('transferencia_lineas')
+            .select(
+              `
               id,
-              folio,
-              tipo,
-              tipo_cliente,
-              contacto,
-              estado,
-              fecha_programada,
-              created_at
+              transferencia_id,
+              producto_id,
+              demanda,
+              cantidad_real,
+              costo_unitario,
+              precio_unitario,
+              productos (
+                nombre,
+                codigo_barras,
+                categoria,
+                unidad_medida,
+                costo,
+                precio_est33,
+                precio_otros
+              ),
+              transferencias!inner (
+                id,
+                folio,
+                tipo,
+                tipo_cliente,
+                contacto,
+                estado,
+                fecha_programada,
+                created_at
+              )
+            `
             )
-          `
-          )
-          .order('id', { ascending: false }),
-      ]);
+            .order('id', { ascending: false }),
+        ]);
 
-      setPerfil(p);
+        setPerfil(p);
+        if (p) guardarCache('perfil_actual', p);
 
-      if (!error && data) {
-        const planos: MovimientoPlano[] = (data as unknown as any[]).map((row) => {
-          const tr = row.transferencias;
-          const pr = row.productos || {};
-          const esEntrada = tr.tipo === 'ENTRADA';
+        if (!error && data) {
+          const planos: MovimientoPlano[] = (data as unknown as any[]).map((row) => {
+            const tr = row.transferencias;
+            const pr = row.productos || {};
+            const esEntrada = tr.tipo === 'ENTRADA';
 
-          const demanda = Number(row.demanda || 0);
-          const cantReal =
-            row.cantidad_real !== null && row.cantidad_real !== undefined
-              ? Number(row.cantidad_real)
-              : demanda;
+            const demanda = Number(row.demanda || 0);
+            const cantReal =
+              row.cantidad_real !== null && row.cantidad_real !== undefined
+                ? Number(row.cantidad_real)
+                : demanda;
 
-          const cantidadEfectiva =
-            tr.estado === 'Cancelado' ? 0 : tr.estado === 'Hecho' ? cantReal : demanda;
+            const cantidadEfectiva =
+              tr.estado === 'Cancelado' ? 0 : tr.estado === 'Hecho' ? cantReal : demanda;
 
-          const costoUnit =
-            Number(row.costo_unitario || 0) > 0
-              ? Number(row.costo_unitario)
-              : Number(pr.costo || 0);
+            const costoUnit =
+              Number(row.costo_unitario || 0) > 0
+                ? Number(row.costo_unitario)
+                : Number(pr.costo || 0);
 
-          const precioFallback =
-            tr.tipo_cliente === 'EXTERNO'
-              ? Number(pr.precio_otros || 0)
-              : Number(pr.precio_est33 || 0);
+            const precioFallback =
+              tr.tipo_cliente === 'EXTERNO'
+                ? Number(pr.precio_otros || 0)
+                : Number(pr.precio_est33 || 0);
 
-          const precioUnit =
-            Number(row.precio_unitario || 0) > 0
-              ? Number(row.precio_unitario)
-              : precioFallback;
+            const precioUnit =
+              Number(row.precio_unitario || 0) > 0
+                ? Number(row.precio_unitario)
+                : precioFallback;
 
-          const importe = cantidadEfectiva * (esEntrada ? costoUnit : precioUnit);
-          const contactoLimpio = tr.contacto?.trim() || 'Sin contacto';
+            const importe = cantidadEfectiva * (esEntrada ? costoUnit : precioUnit);
+            const contactoLimpio = tr.contacto?.trim() || 'Sin contacto';
 
-          return {
-            id: row.id,
-            transferencia_id: tr.id,
-            folio: tr.folio,
-            recoleccion: `${tr.folio} (${contactoLimpio})`,
-            tipo: tr.tipo,
-            tipo_operacion: esEntrada ? 'Recepciones (Entrante)' : 'Órdenes de entrega (Saliente)',
-            contacto: contactoLimpio,
-            estado_raw: tr.estado,
-            estado: traducirEstadoOdoo(tr.estado),
-            fecha_programada: tr.fecha_programada,
-            created_at: tr.created_at || tr.fecha_programada,
-            fecha: formatearMes(tr.fecha_programada),
-            fecha_creacion: formatearMes(tr.created_at || tr.fecha_programada),
-            codigo_barras: pr.codigo_barras || 'S/C',
-            producto: `[${pr.codigo_barras || 'S/C'}] ${pr.nombre || 'Producto'}`,
-            categoria: pr.categoria || '01 INSUMOS',
-            unidad_medida: pr.unidad_medida || 'pza',
-            cantidad_efectiva: cantidadEfectiva,
-            importe,
-          };
-        });
+            return {
+              id: row.id,
+              transferencia_id: tr.id,
+              folio: tr.folio,
+              recoleccion: `${tr.folio} (${contactoLimpio})`,
+              tipo: tr.tipo,
+              tipo_operacion: esEntrada ? 'Recepciones (Entrante)' : 'Órdenes de entrega (Saliente)',
+              contacto: contactoLimpio,
+              estado_raw: tr.estado,
+              estado: traducirEstadoOdoo(tr.estado),
+              fecha_programada: tr.fecha_programada,
+              created_at: tr.created_at || tr.fecha_programada,
+              fecha: formatearMes(tr.fecha_programada),
+              fecha_creacion: formatearMes(tr.created_at || tr.fecha_programada),
+              codigo_barras: pr.codigo_barras || 'S/C',
+              producto: `[${pr.codigo_barras || 'S/C'}] ${pr.nombre || 'Producto'}`,
+              categoria: pr.categoria || '01 INSUMOS',
+              unidad_medida: pr.unidad_medida || 'pza',
+              cantidad_efectiva: cantidadEfectiva,
+              importe,
+            };
+          });
 
-        setMovimientos(planos);
+          setMovimientos(planos);
+          guardarCache('movimientos_reporte', planos);
+        }
+      } finally {
+        setCargando(false);
+        finalizarCargaGlobal();
       }
-
-      setCargando(false);
     };
 
     cargarMovimientos();
@@ -502,10 +518,6 @@ function AnalisisMovimientosContenido() {
     }
     return String(Math.round(val));
   };
-
-  if (cargando) {
-    return <div className="p-6 text-xs text-slate-500">Cargando análisis de movimientos...</div>;
-  }
 
   const medidaGraficaActual = medidas[0];
   const etiquetaMedidaActual =
@@ -972,7 +984,21 @@ function AnalisisMovimientosContenido() {
         {/* === VISTA 1: TABLA DINÁMICA === */}
         {vista === 'pivot' && (
           <div className="bg-white border border-slate-200 rounded-xs shadow-2xs overflow-x-auto">
-            {movimientosFiltrados.length === 0 ? (
+            {cargando && movimientos.length === 0 ? (
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
+                    <th className="py-2.5 px-3 text-left">{ETIQUETAS_AGRUPACION[agruparFila]}</th>
+                    <th className="py-2.5 px-3 text-right">Cantidad</th>
+                    <th className="py-2.5 px-3 text-right">Órdenes</th>
+                    <th className="py-2.5 px-3 text-right">Total General</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  <SkeletonFilasTabla columnas={4} filas={8} />
+                </tbody>
+              </table>
+            ) : movimientosFiltrados.length === 0 ? (
               <div className="p-10 text-center text-xs text-slate-400">
                 No hay movimientos que coincidan con los filtros seleccionados.
               </div>
@@ -1211,7 +1237,9 @@ function AnalisisMovimientosContenido() {
               </span>
             </div>
 
-            {datosGrafico.length === 0 ? (
+            {cargando && movimientos.length === 0 ? (
+              <SkeletonListaCompacta filas={6} />
+            ) : datosGrafico.length === 0 ? (
               <div className="p-12 text-center text-xs text-slate-400">
                 No hay datos para graficar con los filtros seleccionados.
               </div>
@@ -1516,7 +1544,24 @@ function AnalisisMovimientosContenido() {
 
 export default function AnalisisMovimientosPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Cargando reportes...</div>}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
+          <div className="bg-white border-b border-slate-200 px-4 py-2.5 text-xs">
+            <h1 className="text-[15px] font-semibold text-slate-800">Análisis de movimientos</h1>
+          </div>
+          <div className="p-4">
+            <div className="bg-white border border-slate-200 rounded-xs shadow-2xs overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <tbody className="divide-y divide-slate-200">
+                  <SkeletonFilasTabla columnas={4} filas={8} />
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      }
+    >
       <AnalisisMovimientosContenido />
     </Suspense>
   );

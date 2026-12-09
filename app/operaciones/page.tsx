@@ -2,57 +2,90 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  finalizarCargaGlobal,
+  guardarCache,
+  iniciarCargaGlobal,
+  invalidarCache,
+  obtenerCache,
+} from '../../lib/cache';
+import { SkeletonFilasTabla } from '../../components/SkeletonTabla';
 import { inventarioService } from '../../services/stockService';
 import { Transferencia } from '../../types/stock';
 
-function ListaOperacionesContent() {
+function ListaOperacionesVista({
+  tipoParam,
+  filtroParam,
+}: {
+  tipoParam: 'ENTRADA' | 'SALIDA' | null;
+  filtroParam: string | null;
+}) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const tipoParam = searchParams.get('tipo') as 'ENTRADA' | 'SALIDA' | null;
-  const filtroParam = searchParams.get('filtro'); // 'demora' | 'espera' | 'pendientes' | 'hoy' | 'proximas'
+  const claveCache = tipoParam ? `operaciones_${tipoParam}` : 'operaciones_TODAS';
 
-  const [transferencias, setTransferencias] = useState<Transferencia[]>([]);
-  const [cargando, setCargando] = useState(true);
+  const [transferencias, setTransferencias] = useState<Transferencia[]>(
+    () => obtenerCache<Transferencia[]>(claveCache) || []
+  );
+  const [cargando, setCargando] = useState(() => !obtenerCache<Transferencia[]>(claveCache));
   const [busqueda, setBusqueda] = useState('');
-
-  const cargar = async () => {
-    try {
-      setCargando(true);
-      const data = await inventarioService.listarTransferencias(tipoParam || undefined);
-      setTransferencias(data);
-    } catch (error) {
-      console.error('Error al cargar transferencias:', error);
-    } finally {
-      setCargando(false);
-    }
-  };
+  const [fechaHoy, setFechaHoy] = useState<Date | null>(null);
 
   useEffect(() => {
-    cargar();
-  }, [tipoParam]);
+    let cancelado = false;
+
+    const cargar = async () => {
+      iniciarCargaGlobal();
+      try {
+        const data = await inventarioService.listarTransferencias(tipoParam || undefined);
+        if (!cancelado) {
+          setFechaHoy(new Date());
+          setTransferencias(data);
+          guardarCache(claveCache, data);
+        }
+      } catch (error) {
+        console.error('Error al cargar transferencias:', error);
+      } finally {
+        if (!cancelado) {
+          setCargando(false);
+        }
+        finalizarCargaGlobal();
+      }
+    };
+
+    void cargar();
+    return () => {
+      cancelado = true;
+    };
+  }, [tipoParam, claveCache]);
 
   const handleCrear = async () => {
-    const { user, perfil } = await inventarioService.obtenerSesionYPerfil();
-    const email = perfil?.email || user?.email;
-    if (!email) {
-      alert('No se detectó una sesión activa.');
-      return;
-    }
+    iniciarCargaGlobal();
+    try {
+      const { user, perfil } = await inventarioService.obtenerSesionYPerfil();
+      const email = perfil?.email || user?.email;
+      if (!email) {
+        alert('No se detectó una sesión activa.');
+        return;
+      }
 
-    const tipo = tipoParam || 'ENTRADA';
-    const { data, error } = await inventarioService.crearTransferencia(
-      tipo,
-      email,
-      perfil?.nombre || email
-    );
+      const tipo = tipoParam || 'ENTRADA';
+      const { data, error } = await inventarioService.crearTransferencia(
+        tipo,
+        email,
+        perfil?.nombre || email
+      );
 
-    if (error) {
-      alert('Error al crear documento: ' + error.message);
-      return;
-    }
+      if (error) {
+        alert('Error al crear documento: ' + error.message);
+        return;
+      }
 
-    if (data) {
-      router.push(`/operaciones/${data.id}`);
+      invalidarCache('operaciones*', 'pedidos_recientes', 'movimientos_reporte');
+      if (data) {
+        router.push(`/operaciones/${data.id}`);
+      }
+    } finally {
+      finalizarCargaGlobal();
     }
   };
 
@@ -71,9 +104,11 @@ function ListaOperacionesContent() {
     if (filtroParam === 'pendientes') return esPendiente;
     if (filtroParam === 'espera') return t.estado === 'Borrador';
 
-    const hoy = new Date();
+    if (!fechaHoy) return true;
+
+    const hoy = new Date(fechaHoy);
     hoy.setHours(0, 0, 0, 0);
-    const fecha = t.fecha_programada ? new Date(t.fecha_programada) : new Date();
+    const fecha = t.fecha_programada ? new Date(t.fecha_programada) : new Date(fechaHoy);
     fecha.setHours(0, 0, 0, 0);
 
     if (filtroParam === 'demora') return esPendiente && fecha.getTime() < hoy.getTime();
@@ -146,26 +181,28 @@ function ListaOperacionesContent() {
       {/* Tabla */}
       <div className="p-4">
         <div className="bg-white border border-slate-200 rounded-xs overflow-x-auto shadow-2xs">
-          {cargando ? (
-            <div className="p-6 text-xs text-slate-500">Cargando movimientos...</div>
-          ) : transferenciasFiltradas.length === 0 ? (
-            <div className="p-6 text-xs text-slate-500">
-              No hay movimientos registrados. Haz clic en <strong>Nuevo</strong> para crear uno.
-            </div>
-          ) : (
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 font-semibold">
-                  <th className="py-2.5 px-3">Referencia</th>
-                  <th className="py-2.5 px-3">Tipo</th>
-                  <th className="py-2.5 px-3">Contacto</th>
-                  <th className="py-2.5 px-3">Fecha programada</th>
-                  <th className="py-2.5 px-3">Documento origen</th>
-                  <th className="py-2.5 px-3">Estado</th>
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 font-semibold">
+                <th className="py-2.5 px-3">Referencia</th>
+                <th className="py-2.5 px-3">Tipo</th>
+                <th className="py-2.5 px-3">Contacto</th>
+                <th className="py-2.5 px-3">Fecha programada</th>
+                <th className="py-2.5 px-3">Documento origen</th>
+                <th className="py-2.5 px-3">Estado</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {cargando && transferencias.length === 0 ? (
+                <SkeletonFilasTabla columnas={6} filas={8} />
+              ) : transferenciasFiltradas.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-6 text-center text-xs text-slate-500">
+                    No hay movimientos registrados. Haz clic en <strong>Nuevo</strong> para crear uno.
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {transferenciasFiltradas.map((t) => (
+              ) : (
+                transferenciasFiltradas.map((t) => (
                   <tr
                     key={t.id}
                     onClick={() => router.push(`/operaciones/${t.id}`)}
@@ -192,19 +229,61 @@ function ListaOperacionesContent() {
                       </span>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
   );
 }
 
+function ListaOperacionesContent() {
+  const searchParams = useSearchParams();
+  const tipoParam = searchParams.get('tipo') as 'ENTRADA' | 'SALIDA' | null;
+  const filtroParam = searchParams.get('filtro');
+  const claveVista = tipoParam || 'TODAS';
+
+  return (
+    <ListaOperacionesVista
+      key={claveVista}
+      tipoParam={tipoParam}
+      filtroParam={filtroParam}
+    />
+  );
+}
+
 export default function OperacionesPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-slate-500">Cargando...</div>}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
+          <div className="bg-white border-b border-slate-200 px-4 py-2 flex items-center justify-between">
+            <h1 className="text-sm font-semibold text-slate-800">Operaciones</h1>
+          </div>
+          <div className="p-4">
+            <div className="bg-white border border-slate-200 rounded-xs overflow-x-auto shadow-2xs">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 font-semibold">
+                    <th className="py-2.5 px-3">Referencia</th>
+                    <th className="py-2.5 px-3">Tipo</th>
+                    <th className="py-2.5 px-3">Contacto</th>
+                    <th className="py-2.5 px-3">Fecha programada</th>
+                    <th className="py-2.5 px-3">Documento origen</th>
+                    <th className="py-2.5 px-3">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  <SkeletonFilasTabla columnas={6} filas={8} />
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      }
+    >
       <ListaOperacionesContent />
     </Suspense>
   );

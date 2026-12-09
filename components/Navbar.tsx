@@ -4,6 +4,12 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '../lib/supabase';
+import {
+  guardarCache,
+  invalidarCache,
+  obtenerCache,
+  suscribirCargaGlobal,
+} from '../lib/cache';
 import { inventarioService } from '../services/stockService';
 import { Perfil } from '../types/stock';
 
@@ -12,14 +18,20 @@ function NavbarContenido() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const [perfil, setPerfil] = useState<Perfil | null>(null);
+  const [perfil, setPerfil] = useState<Perfil | null>(() => obtenerCache<Perfil>('perfil_actual'));
+  const [cargandoGlobal, setCargandoGlobal] = useState(false);
   const [menuAbierto, setMenuAbierto] = useState<'ninguno' | 'operaciones' | 'reportes'>('ninguno');
 
   const navMenusRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    return suscribirCargaGlobal(setCargandoGlobal);
+  }, []);
+
+  useEffect(() => {
     inventarioService.obtenerSesionYPerfil().then(({ perfil: p }) => {
       setPerfil(p);
+      if (p) guardarCache('perfil_actual', p);
     });
   }, [pathname]);
 
@@ -43,6 +55,7 @@ function NavbarContenido() {
   if (pathname === '/login') return null;
 
   const handleSalir = async () => {
+    invalidarCache('perfil_actual', 'pedidos_recientes*', 'operaciones*', 'operacion_*', 'perfiles', 'movimientos_reporte', 'historial_precios', 'productos');
     await supabase.auth.signOut();
     router.push('/login');
   };
@@ -63,6 +76,14 @@ function NavbarContenido() {
 
   return (
     <header className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-40 print:hidden">
+      {cargandoGlobal && (
+        <div
+          aria-label="Cargando datos"
+          className="fixed top-0 left-0 right-0 h-[3px] z-50 overflow-hidden bg-teal-100/80 pointer-events-none"
+        >
+          <div className="h-full w-full bg-gradient-to-r from-[#017E84] via-[#714B67] to-[#017E84] animate-pulse" />
+        </div>
+      )}
       {/* Izquierda: Logo + Enlaces */}
       <div ref={navMenusRef} className="flex flex-wrap items-center gap-1 sm:gap-2">
         <Link

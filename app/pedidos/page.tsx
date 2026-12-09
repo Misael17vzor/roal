@@ -1,9 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { CATEGORIAS_ROBLES, inventarioService } from '../../services/stockService';
 import { supabase } from '../../lib/supabase';
+import {
+  finalizarCargaGlobal,
+  guardarCache,
+  iniciarCargaGlobal,
+  invalidarCache,
+  obtenerCache,
+} from '../../lib/cache';
 import { notificarStaffPorWhatsApp } from '../../lib/whatsapp';
+import { SkeletonFilasTabla, SkeletonListaCompacta } from '../../components/SkeletonTabla';
 import { LineaTransferencia, Perfil, Producto, Transferencia } from '../../types/stock';
 
 interface ItemCarrito {
@@ -11,11 +19,17 @@ interface ItemCarrito {
   cantidad: number;
 }
 
-export default function PortalPedidosPage() {
-  const [perfil, setPerfil] = useState<Perfil | null>(null);
-  const [productos, setProductos] = useState<Producto[]>([]);
-  const [misPedidos, setMisPedidos] = useState<Transferencia[]>([]);
-  const [cargando, setCargando] = useState(true);
+function PortalPedidosContenido() {
+  const [perfil, setPerfil] = useState<Perfil | null>(() => obtenerCache<Perfil>('perfil_actual'));
+  const [productos, setProductos] = useState<Producto[]>(
+    () => obtenerCache<Producto[]>('productos') || []
+  );
+  const [misPedidos, setMisPedidos] = useState<Transferencia[]>(
+    () => obtenerCache<Transferencia[]>('pedidos_recientes') || []
+  );
+  const [cargando, setCargando] = useState(
+    () => !(obtenerCache<Producto[]>('productos') && obtenerCache<Perfil>('perfil_actual'))
+  );
   const [enviando, setEnviando] = useState(false);
 
   // Selector de tarifa manual (habilitado para admin y almacenista)
@@ -51,36 +65,44 @@ export default function PortalPedidosPage() {
   };
 
   const cargarTodo = async () => {
-    setCargando(true);
-    const [{ perfil: p }, prods] = await Promise.all([
-      inventarioService.obtenerSesionYPerfil(),
-      inventarioService.listarProductos(),
-    ]);
-    setPerfil(p);
-    setProductos(prods);
+    iniciarCargaGlobal();
+    try {
+      const [{ perfil: p }, prods] = await Promise.all([
+        inventarioService.obtenerSesionYPerfil(),
+        inventarioService.listarProductos(),
+      ]);
+      setPerfil(p);
+      setProductos(prods);
+      if (p) guardarCache('perfil_actual', p);
+      guardarCache('productos', prods);
 
-    if (p?.rol === 'comprador') {
-      setTarifaSeleccionada('EXTERNO');
-    } else {
-      setTarifaSeleccionada('ESTACION_33');
-    }
-
-    if (p?.id) {
-      let query = supabase
-        .from('transferencias')
-        .select('*')
-        .eq('tipo', 'SALIDA')
-        .order('id', { ascending: false })
-        .limit(30);
-
-      if (p.rol === 'estacion33' || p.rol === 'comprador') {
-        query = query.eq('usuario_id', p.id);
+      if (p?.rol === 'comprador') {
+        setTarifaSeleccionada('EXTERNO');
+      } else {
+        setTarifaSeleccionada('ESTACION_33');
       }
 
-      const { data: pedidos } = await query;
-      setMisPedidos((pedidos as Transferencia[]) || []);
+      if (p?.id) {
+        let query = supabase
+          .from('transferencias')
+          .select('*')
+          .eq('tipo', 'SALIDA')
+          .order('id', { ascending: false })
+          .limit(30);
+
+        if (p.rol === 'estacion33' || p.rol === 'comprador') {
+          query = query.eq('usuario_id', p.id);
+        }
+
+        const { data: pedidos } = await query;
+        const listaPedidos = (pedidos as Transferencia[]) || [];
+        setMisPedidos(listaPedidos);
+        guardarCache('pedidos_recientes', listaPedidos);
+      }
+    } finally {
+      setCargando(false);
+      finalizarCargaGlobal();
     }
-    setCargando(false);
   };
 
   useEffect(() => {
@@ -91,10 +113,14 @@ export default function PortalPedidosPage() {
   }, []);
 
   const abrirDetallePedido = async (pedido: Transferencia) => {
-    setPedidoSeleccionado(pedido);
-    setLineasPedidoSeleccionado([]);
-    setCargandoDetalle(true);
+    const claveLineas = `pedido_lineas_${pedido.id}`;
+    const lineasCache = obtenerCache<LineaTransferencia[]>(claveLineas);
 
+    setPedidoSeleccionado(pedido);
+    setLineasPedidoSeleccionado(lineasCache || []);
+    setCargandoDetalle(!lineasCache);
+
+    iniciarCargaGlobal();
     try {
       const { data } = await supabase
         .from('transferencia_lineas')
@@ -102,9 +128,12 @@ export default function PortalPedidosPage() {
         .eq('transferencia_id', pedido.id)
         .order('id', { ascending: true });
 
-      setLineasPedidoSeleccionado((data as LineaTransferencia[]) || []);
+      const lineasFrescas = (data as LineaTransferencia[]) || [];
+      setLineasPedidoSeleccionado(lineasFrescas);
+      guardarCache(claveLineas, lineasFrescas);
     } finally {
       setCargandoDetalle(false);
+      finalizarCargaGlobal();
     }
   };
 
@@ -200,6 +229,7 @@ export default function PortalPedidosPage() {
       ? 'ESTACION_33'
       : 'EXTERNO';
 
+    iniciarCargaGlobal();
     try {
       setEnviando(true);
       const existentes = await inventarioService.listarTransferencias('SALIDA');
@@ -279,10 +309,12 @@ export default function PortalPedidosPage() {
         setNombreClienteManual('');
         setTelefonoClienteManual('');
       }
+      invalidarCache('pedidos_recientes', 'operaciones*', 'movimientos_reporte');
       alert(`¡Pedido ${orden.folio} enviado al almacén con éxito!`);
       await cargarTodo();
     } finally {
       setEnviando(false);
+      finalizarCargaGlobal();
     }
   };
 
@@ -296,10 +328,6 @@ export default function PortalPedidosPage() {
       categoriaFiltro === 'TODAS' || (p.categoria || '01 INSUMOS') === categoriaFiltro;
     return matchTexto && matchCat;
   });
-
-  if (cargando) {
-    return <div className="p-6 text-xs text-slate-500">Cargando catálogo de pedidos...</div>;
-  }
 
   const totalDetalleModal = lineasPedidoSeleccionado.reduce((acc, l) => {
     const cant =
@@ -321,7 +349,8 @@ export default function PortalPedidosPage() {
         <div>
           <h1 className="text-sm font-bold text-slate-800">Levantar Pedido — ROAL</h1>
           <p className="text-[11px] text-slate-500">
-            Usuario activo: <strong>{perfil?.nombre}</strong> ({perfil?.rol})
+            Usuario activo: <strong>{perfil?.nombre || 'Cargando sesión...'}</strong>{' '}
+            {perfil?.rol ? `(${perfil.rol})` : ''}
           </p>
         </div>
 
@@ -406,7 +435,19 @@ export default function PortalPedidosPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {productosVisibles.map((p) => {
+                {cargando && productos.length === 0 ? (
+                  <SkeletonFilasTabla columnas={esAdmin ? 8 : 5} filas={8} />
+                ) : productosVisibles.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={esAdmin ? 8 : 5}
+                      className="py-8 text-center text-xs text-slate-400"
+                    >
+                      No hay productos que coincidan con tu búsqueda.
+                    </td>
+                  </tr>
+                ) : (
+                  productosVisibles.map((p) => {
                   const precioActivo = obtenerPrecioActivo(p);
                   const enCarrito = carrito.find((c) => c.producto.id === p.id);
                   const cantidadActual = enCarrito?.cantidad || 0;
@@ -497,7 +538,8 @@ export default function PortalPedidosPage() {
                       </td>
                     </tr>
                   );
-                })}
+                })
+                )}
               </tbody>
             </table>
           </div>
@@ -665,7 +707,9 @@ export default function PortalPedidosPage() {
               )}
             </div>
 
-            {misPedidos.length === 0 ? (
+            {cargando && misPedidos.length === 0 ? (
+              <SkeletonListaCompacta filas={5} />
+            ) : misPedidos.length === 0 ? (
               <p className="text-xs text-slate-400">Aún no hay pedidos registrados.</p>
             ) : (
               <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
@@ -767,8 +811,8 @@ export default function PortalPedidosPage() {
 
             {/* Cuerpo Modal */}
             <div className="p-5 overflow-y-auto space-y-4 flex-1">
-              {cargandoDetalle ? (
-                <p className="text-center text-slate-400 py-8">Cargando productos del pedido...</p>
+              {cargandoDetalle && lineasPedidoSeleccionado.length === 0 ? (
+                <SkeletonListaCompacta filas={4} />
               ) : lineasPedidoSeleccionado.length === 0 ? (
                 <p className="text-center text-slate-400 py-8">
                   Este pedido no tiene líneas de productos registradas.
@@ -874,5 +918,26 @@ export default function PortalPedidosPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function PortalPedidosPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#f9fafb] text-[#374151]">
+          <div className="bg-white border-b border-slate-200 px-4 py-3 text-xs">
+            <h1 className="text-sm font-bold text-slate-800">Levantar Pedido — ROAL</h1>
+          </div>
+          <div className="p-4 max-w-7xl mx-auto">
+            <div className="bg-white border border-slate-200 rounded-xs p-4">
+              <SkeletonListaCompacta filas={6} />
+            </div>
+          </div>
+        </div>
+      }
+    >
+      <PortalPedidosContenido />
+    </Suspense>
   );
 }

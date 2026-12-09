@@ -1,14 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CATEGORIAS_ROBLES, inventarioService } from '../../services/stockService';
+import {
+  CATEGORIAS_ROBLES,
+  UNIDADES_MEDIDA_ROBLES,
+  inventarioService,
+} from '../../services/stockService';
 import { Producto } from '../../types/stock';
 
 const FORM_INICIAL = {
   codigo_barras: '',
   categoria: '01 INSUMOS',
   nombre: '',
-  unidad_medida: 'pza',
+  unidad_medida: 'Pza',
   proveedor: '',
   costo: '0',
   precio_est33: '0',
@@ -29,7 +33,7 @@ export default function ProductosPage() {
   const [tabFicha, setTabFicha] = useState<'general' | 'inventario'>('general');
   const [form, setForm] = useState(FORM_INICIAL);
 
-  // Controles de búsqueda, filtro y agrupación estilo Odoo
+  // Controles de búsqueda, filtro y agrupación
   const [busqueda, setBusqueda] = useState('');
   const [filtroCategoria, setFiltroCategoria] = useState<string>('TODAS');
   const [filtroEstado, setFiltroEstado] = useState<'TODOS' | 'STOCK_BAJO' | 'CON_STOCK' | 'SIN_PRECIO'>('TODOS');
@@ -62,12 +66,16 @@ export default function ProductosPage() {
 
   // Abrir ficha para editar un producto existente
   const handleEditarProducto = (prod: Producto) => {
+    const unidadValida = (UNIDADES_MEDIDA_ROBLES as readonly string[]).includes(prod.unidad_medida)
+      ? prod.unidad_medida
+      : 'Pza';
+
     setProductoEditando(prod);
     setForm({
       codigo_barras: prod.codigo_barras || '',
       categoria: prod.categoria || '01 INSUMOS',
       nombre: prod.nombre || '',
-      unidad_medida: prod.unidad_medida || 'Sin asignar',
+      unidad_medida: unidadValida,
       proveedor: prod.proveedor || '',
       costo: String(prod.costo ?? 0),
       precio_est33: String(prod.precio_est33 ?? prod.precio_venta ?? 0),
@@ -96,7 +104,7 @@ export default function ProductosPage() {
         codigo_barras: form.codigo_barras.trim(),
         categoria: form.categoria,
         nombre: form.nombre.trim(),
-        unidad_medida: form.unidad_medida.trim() || 'Sin asignar',
+        unidad_medida: form.unidad_medida || 'Pza',
         proveedor: form.proveedor.trim(),
         costo: parseFloat(form.costo) || 0,
         precio_est33: precio33,
@@ -216,7 +224,7 @@ export default function ProductosPage() {
           {stockActual.toFixed(2)}
         </td>
         <td className="py-2.5 px-3 text-right text-slate-500">{stockMin.toFixed(2)}</td>
-        <td className="py-2.5 px-3 text-slate-500">{p.unidad_medida}</td>
+        <td className="py-2.5 px-3 text-slate-500">{p.unidad_medida || 'Pza'}</td>
       </tr>
     );
   };
@@ -364,13 +372,17 @@ export default function ProductosPage() {
 
                   <div className="grid grid-cols-3 items-center">
                     <label className="font-semibold text-slate-700">Unidad de medida</label>
-                    <input
-                      type="text"
-                      placeholder="kg, L, pza, paq. 500s..."
+                    <select
                       value={form.unidad_medida}
                       onChange={(e) => setForm({ ...form, unidad_medida: e.target.value })}
-                      className="col-span-2 border-b border-slate-300 py-1 text-slate-800 focus:border-[#017E84] focus:outline-none"
-                    />
+                      className="col-span-2 border-b border-slate-300 py-1 bg-transparent text-slate-800 focus:border-[#017E84] focus:outline-none"
+                    >
+                      {UNIDADES_MEDIDA_ROBLES.map((unidad) => (
+                        <option key={unidad} value={unidad}>
+                          {unidad}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
